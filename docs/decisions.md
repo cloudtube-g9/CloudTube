@@ -1,0 +1,20 @@
+# 設計決定
+
+這份文件記錄已經確定、而且和 [proposal.pdf](proposal.pdf) 不同的設計決定。期末報告說明與提案的差異時，以這份為準。還在討論中的事項不寫進來，確定後再照同樣格式往下加。
+
+## D1. IAM 改用 LabRole（2026-12-02）
+
+- 相關：A
+- 提案寫法：4.1 節，Web 和 Worker 各一個最小權限的 IAM Role。
+- 原因：Learner Lab 不能自建 IAM Role（同學已實測）。
+- 決定：Launch Template 掛現成的 `LabInstanceProfile`。報告照提案說明最小權限的設計，並說明 Lab 限制下改用 LabRole。建議 A 把建立 Role 被拒絕的畫面截圖，放進報告當依據。
+
+## D2. CloudFront 改為自建 nginx 快取（2026-12-02）
+
+- 相關：A、B、D
+- 提案寫法：4.3 節，私有 S3 前面加 CloudFront，以 OAC 讀取。實驗一以 CloudFront 為參考線。
+- 原因：Learner Lab 不能使用 CloudFront（同學已實測）。
+- 決定：改用自建的 nginx 反向代理快取。nginx 經 S3 Gateway Endpoint 讀取 hls bucket，bucket policy 只允許來自這個 endpoint 的請求，取代 OAC 防止外部直接讀取。
+- 連帶影響：
+  - 實驗一拿掉 CloudFront 參考線，只比較 S3 和 nginx 快取（D）。
+  - 影片網址改為和網站同來源的 `/videos/...` 相對路徑，contracts.md 已移除 `CLOUDFRONT_DOMAIN`。
