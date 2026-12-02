@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# 憑證與環境設定
+.env
+*.env
+!*.env.example
+.aws/
+*.pem
+
+# 影片與轉檔產物
+*.mp4
+*.mov
+*.mkv
+*.ts
+*.m3u8
+!worker/tests/fixtures/*.mp4
+
+# 實驗原始紀錄（摘要 CSV 才進 git）
+experiments/results/raw/
+
+# 打包產物
+dist/
+*.tar.gz
+packaged-*.yaml
+
+# 系統
+.DS_Store
+.idea/
+.vscode/
