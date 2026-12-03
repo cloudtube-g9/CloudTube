@@ -138,7 +138,7 @@ Worker 處理任何訊息前先查 DynamoDB，影片已被刪除就直接刪掉�
 | | `CHUNK_SECONDS`（預設 120） | | ✓ |
 | | `AUTH_DISABLED`（僅本機設為 1） | ✓ | |
 
-`APP_BASE_URL` 是使用者連進來的網址（ALB 網域），Cognito 登入完成後導回這裡。預定為 `https://{ALB 網域}`，待 B 確認 Cognito 搭配 HTTPS 的做法後定案。
+`APP_BASE_URL` 是使用者連進來的網址（ALB 網域），Cognito 登入完成後導回這裡。值為 `https://{ALB 網域}`。Cognito 規定 callback 網址必須用 HTTPS，只有 `localhost`、`127.0.0.1`、`[::1]` 可以用 http，而且僅限測試。ALB 沒有正式網域，因此掛自簽憑證，瀏覽器第一次連線會顯示憑證警告。本機開發用 `http://localhost:8000` 不受影響。
 
 `FLASK_SECRET_KEY` 不進 git，以 `NoEcho` 的 stack 參數傳入。第一次部署時由部署腳本產生隨機值，之後的部署沿用同一個值，已登入的使用者不會因為重新部署而被登出。
 
