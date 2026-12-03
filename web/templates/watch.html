@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Watch - CloudTube{% endblock %}
+
+{% block content %}
+
+<div class="watch-panel">
+
+    <video id="player" controls></video>
+
+    <h1>{{ video_id }}</h1>
+
+    <p>0 views</p>
+
+    <label for="quality">Quality:</label>
+
+    <select id="quality" disabled>
+        <option value="-1">Auto</option>
+        <option value="360">360p</option>
+        <option value="720">720p</option>
+        <option value="1080">1080p</option>
+    </select>
+
+</div>
+
+{% endblock %}
