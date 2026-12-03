@@ -148,10 +148,9 @@ Worker 處理任何訊息前先查 DynamoDB，影片已被刪除就直接刪掉�
 - nginx 把 `/videos/` 開頭的請求經 S3 Gateway Endpoint 轉給 hls bucket 並快取，其他請求轉給 Flask。nginx 設定由 A 負責，D 做實驗的 nginx 設定可以共用。
 - 健康檢查路徑為 `/healthz`，經 nginx 轉給 Flask，回 200 即健康。
 - EC2 上程式碼放在 `/opt/cloudtube`，以 systemd 服務 `cloudtube-web`、`cloudtube-worker` 啟動。
-- 以下三點待 B、C 確認：
-  - Web 的進入點為 `web.app:app`，由 gunicorn 啟動。
-  - Worker 的進入點為 `python -m worker`。
-  - 兩個服務以系統使用者 `cloudtube` 執行，不用 root。程式不能寫入 `/opt/cloudtube`，轉檔等暫存檔寫到 `/tmp`。
+- Web 在 `web/app.py` 提供 Flask 物件 `app`，由 gunicorn 以 `web.app:app` 啟動。
+- Worker 在 `worker/__main__.py` 提供進入點，以 `python -m worker` 啟動。
+- 兩個服務以系統使用者 `cloudtube` 執行，不用 root。程式不能寫入 `/opt/cloudtube`，轉檔等暫存檔寫到 `/tmp`。
 
 ## 8. Web API（草案）
 
