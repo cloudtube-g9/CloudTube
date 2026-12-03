@@ -9,23 +9,52 @@
 <div class="upload-panel">
 
     <label for="title">Video Title</label>
-    <input type="text" id="title" placeholder="Enter video title">
+    <input
+        type="text"
+        id="title"
+        maxlength="100"
+        placeholder="Enter video title"
+    >
 
     <label for="video">Video File</label>
-    <input type="file" id="video" accept="video/*">
+    <input
+        type="file"
+        id="video"
+        accept="video/*"
+    >
 
-    <button id="upload-btn" disabled>Upload</button>
+    <button id="upload-btn" disabled>
+        Upload
+    </button>
 
     <h3>Upload Progress</h3>
 
-    <progress id="upload-progress" value="0" max="100"></progress>
+    <progress
+        id="upload-progress"
+        value="0"
+        max="100"
+    ></progress>
+
     <p id="upload-status">Waiting for upload</p>
 
     <h3>Transcoding Progress</h3>
 
-    <progress id="transcode-progress" value="0" max="100"></progress>
-    <p id="transcode-status">Waiting for transcoding</p>
+    <progress
+        id="transcode-progress"
+        value="0"
+        max="100"
+    ></progress>
+
+    <p id="transcode-status">
+        Waiting for transcoding
+    </p>
 
 </div>
+
+{% endblock %}
+
+{% block scripts %}
+
+<script src="{{ url_for('static', filename='js/upload.js') }}"></script>
 
 {% endblock %}
