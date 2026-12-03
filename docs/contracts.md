@@ -134,20 +134,24 @@ Worker 處理任何訊息前先查 DynamoDB，影片已被刪除就直接刪掉�
 | `UserPoolClientId` | `COGNITO_CLIENT_ID` | ✓ | |
 | `CognitoDomain` | `COGNITO_DOMAIN` | ✓ | |
 | `AppBaseUrl` | `APP_BASE_URL` | ✓ | |
-
-`APP_BASE_URL` 是使用者連進來的網址（ALB 網域），Cognito 登入完成後導回這裡。
 | | `FLASK_SECRET_KEY` | ✓ | |
 | | `CHUNK_SECONDS`（預設 120） | | ✓ |
 | | `AUTH_DISABLED`（僅本機設為 1） | ✓ | |
 
-`FLASK_SECRET_KEY` 不進 git，由組員 A 決定用 stack 參數還是 SSM Parameter Store 傳入。
+`APP_BASE_URL` 是使用者連進來的網址（ALB 網域），Cognito 登入完成後導回這裡。預定為 `https://{ALB 網域}`，待 B 確認 Cognito 搭配 HTTPS 的做法後定案。
+
+`FLASK_SECRET_KEY` 不進 git，以 `NoEcho` 的 stack 參數傳入。第一次部署時由部署腳本產生隨機值，之後的部署沿用同一個值，已登入的使用者不會因為重新部署而被登出。
 
 其他 A 與 B、C 之間的約定：
 
-- 每台 Web EC2 上跑 nginx（監聽 80）與 Flask（監聽 `127.0.0.1:8000`），ALB Target Group 連到 80。nginx 放在 Web 機器上還是獨立出來尚未決定，這裡先以放在 Web 機器上描述。
+- 每台 Web EC2 上跑 nginx（監聽 80）與 Flask（監聽 `127.0.0.1:8000`），ALB Target Group 連到 80。nginx 不另外獨立成一層機器。
 - nginx 把 `/videos/` 開頭的請求經 S3 Gateway Endpoint 轉給 hls bucket 並快取，其他請求轉給 Flask。nginx 設定由 A 負責，D 做實驗的 nginx 設定可以共用。
 - 健康檢查路徑為 `/healthz`，經 nginx 轉給 Flask，回 200 即健康。
 - EC2 上程式碼放在 `/opt/cloudtube`，以 systemd 服務 `cloudtube-web`、`cloudtube-worker` 啟動。
+- 以下三點待 B、C 確認：
+  - Web 的進入點為 `web.app:app`，由 gunicorn 啟動。
+  - Worker 的進入點為 `python -m worker`。
+  - 兩個服務以系統使用者 `cloudtube` 執行，不用 root。程式不能寫入 `/opt/cloudtube`，轉檔等暫存檔寫到 `/tmp`。
 
 ## 8. Web API（草案）
 
