@@ -28,6 +28,7 @@ experiments = [
 dev = [
     "ruff>=0.8",
     "pytest>=8",
+    "moto[cloudwatch,dynamodb,s3,sqs]>=5",
 ]
 
 [tool.uv]
