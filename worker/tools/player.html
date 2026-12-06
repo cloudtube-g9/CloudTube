@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>CloudTube HLS 測試播放器</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; max-width: 960px; }
+  video { width: 100%; background: #000; }
+  .row { display: flex; gap: 12px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+  input[type=text] { flex: 1; min-width: 300px; padding: 6px; }
+  #log { white-space: pre-wrap; font: 12px/1.5 monospace; background: #f4f4f4; padding: 8px; height: 180px; overflow: auto; }
+  .stat { padding: 4px 8px; background: #eef; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h2>CloudTube HLS 測試播放器</h2>
+<!-- 用法：在 HLS 輸出資料夾執行 python -m http.server 8000，開 http://localhost:8000/player.html
+     在本機播放網速很快，「自動」通常會一直停在最高畫質；要看自動切換，請用 Chrome 開發人員工具（F12）
+     → Network → 把 No throttling 改成 Fast 4G / Slow 4G 模擬慢網路。
+     之後也可以填網站上的網址，例如 http://{nginx 主機}/videos/{video_id}/master.m3u8 -->
+<div class="row">
+  <input type="text" id="src" value="master.m3u8">
+  <button id="load">載入</button>
+</div>
+<video id="video" controls muted></video>
+<div class="row">
+  <span>畫質：</span>
+  <select id="quality"><option value="-1">自動</option></select>
+  <span class="stat" id="level">目前：-</span>
+  <span class="stat" id="time">0.0 / 0.0 秒</span>
+  <span class="stat" id="bw">估計網速：-</span>
+  <button onclick="seekBoundary()">跳到下一個段落交界前 3 秒</button>
+</div>
+<div id="log"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<script>
+const video = document.getElementById('video');
+const qualitySel = document.getElementById('quality');
+const logBox = document.getElementById('log');
+let hls, boundaries = [];
+
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  logBox.textContent += `[${t}] ${msg}\n`;
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function load() {
+  const src = document.getElementById('src').value.trim();
+  if (hls) hls.destroy();
+  qualitySel.length = 1;
+  boundaries = [];
+  if (!Hls.isSupported()) { log('這個瀏覽器不支援 hls.js'); return; }
+  hls = new Hls();
+  hls.loadSource(src);
+  hls.attachMedia(video);
+  hls.on(Hls.Events.MANIFEST_PARSED, (_, d) => {
+    d.levels.forEach((l, i) => {
+      const o = document.createElement('option');
+      o.value = i; o.textContent = `${l.height}p（${Math.round(l.bitrate / 1000)} kbps）`;
+      qualitySel.appendChild(o);
+    });
+    log(`載入成功：${d.levels.length} 種畫質 ` + d.levels.map(l => `${l.width}x${l.height}`).join('、'));
+  });
+  hls.on(Hls.Events.LEVEL_LOADED, (_, d) => {
+    // 段落交界：片段檔名 c{段號}_{序號}.ts，段號改變的地方就是交界
+    if (boundaries.length) return;
+    let t = 0, prev = null;
+    d.details.fragments.forEach(f => {
+      const m = /c(\d+)_\d+\.ts/.exec(f.relurl || f.url || '');
+      const chunk = m ? m[1] : null;
+      if (prev !== null && chunk !== prev) boundaries.push(t);
+      prev = chunk; t += f.duration;
+    });
+    log(`總長 ${d.details.totalduration.toFixed(1)} 秒，${d.details.fragments.length} 個片段，` +
+        (boundaries.length ? `段落交界：${boundaries.map(b => b.toFixed(1)).join('、')}` : '只有一段，沒有交界'));
+  });
+  hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
+    const bw = hls.bandwidthEstimate;
+    if (bw) document.getElementById('bw').textContent = `估計網速：${(bw / 1e6).toFixed(1)} Mbps`;
+  });
+  hls.on(Hls.Events.LEVEL_SWITCHED, (_, d) => {
+    const l = hls.levels[d.level];
+    document.getElementById('level').textContent = `目前：${l.height}p`;
+    log(`切換到 ${l.height}p`);
+  });
+  hls.on(Hls.Events.ERROR, (_, d) => log(`${d.fatal ? '❌ 嚴重錯誤' : '⚠ 警告'}：${d.details}`));
+}
+
+function seekBoundary() {
+  if (!boundaries.length) { log('找不到段落交界（影片只有一段，或播放清單還沒載入）'); return; }
+  const next = boundaries.find(b => b > video.currentTime + 4) ?? boundaries[0];
+  video.currentTime = Math.max(0, next - 3);
+  video.play();
+  log(`跳到 ${(next - 3).toFixed(1)} 秒（交界在 ${next.toFixed(1)} 秒）`);
+}
+
+qualitySel.onchange = () => { if (hls) { hls.currentLevel = +qualitySel.value; log(`手動選擇：${qualitySel.selectedOptions[0].textContent}`); } };
+video.ontimeupdate = () => document.getElementById('time').textContent =
+  `${video.currentTime.toFixed(1)} / ${(video.duration || 0).toFixed(1)} 秒`;
+video.onended = () => log('✅ 播放完畢');
+document.getElementById('load').onclick = load;
+const q = new URLSearchParams(location.search).get('src');
+if (q) document.getElementById('src').value = q;
+load();
+</script>
+</body>
+</html>

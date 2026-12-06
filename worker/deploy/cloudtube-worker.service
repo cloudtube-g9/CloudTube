@@ -1,0 +1,28 @@
+# 依 docs/contracts.md 第 7 節：
+#   程式碼在 /opt/cloudtube，環境變數在 /etc/cloudtube.env，以 `python -m worker` 啟動，
+#   用系統使用者 cloudtube 執行（不用 root），暫存檔寫到 /tmp（TMP_ROOT 預設 /tmp/cloudtube）。
+# 前置（AMI / 部署腳本，組員 A）：
+#   sudo useradd --system --no-create-home --shell /sbin/nologin cloudtube
+#   cd /opt/cloudtube && uv sync --frozen --no-default-groups --group worker
+# 安裝服務：sudo cp /opt/cloudtube/worker/deploy/cloudtube-worker.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now cloudtube-worker
+# 看 log：journalctl -u cloudtube-worker -f
+[Unit]
+Description=CloudTube transcode worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cloudtube
+Group=cloudtube
+EnvironmentFile=/etc/cloudtube.env
+WorkingDirectory=/opt/cloudtube
+ExecStart=/opt/cloudtube/.venv/bin/python -u -m worker
+Restart=always
+RestartSec=5
+# 收到停止訊號後，給目前的任務一點時間收尾；來不及的話訊息會在可見逾時後由別台重做
+KillSignal=SIGTERM
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target
