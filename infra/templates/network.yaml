@@ -12,7 +12,7 @@ Parameters:
   BastionAmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
-    Description: AL2023 image for the Bastion, resolved from SSM (TPL-01.4).
+    Description: AL2023 image for the Bastion, resolved from SSM (NET-06.5).
 
 Resources:
   # ---------- NET-01 VPC ----------

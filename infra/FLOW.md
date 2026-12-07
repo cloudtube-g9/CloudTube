@@ -1,6 +1,6 @@
 # 基礎架構檔案的前後順序
 
-箭頭表示前者完成後才能做後者。✅ 表示已經放進 `infra/` 可以看了，其餘檔案暫放在 repo 根目錄的隱藏資料夾 `.infra-pending/week1/`、`.infra-pending/week2/`，看完前一個再搬出來。
+箭頭表示前者完成後才能做後者。✅ 表示已經加入 repo，其餘檔案尚未加入，前一個完成後再依序加入。
 
 CloudFront 在 Learner Lab 不能用，第 2 週改做 nginx 快取（decisions.md D2）。
 

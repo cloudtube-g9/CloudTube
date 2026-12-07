@@ -92,10 +92,10 @@
 | 編號 | 需求 | 驗收 |
 |---|---|---|
 | NET-06.1 | 建立 `cloudtube-bastion`：AL2023、t3.micro、`cloudtube-public-a`、key pair `vockey`、SG `cloudtube-bastion-sg` | `describe-instances` 各欄位相符，狀態 running |
-| NET-06.5 | AMI 以 `AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>` 參數取得，不寫死 ID | `network.yaml` 中沒有 `ami-` 開頭的字串 |
 | NET-06.2 | Bastion 有公有 IP | `PublicIpAddress` 不為空 |
 | NET-06.3 | 可以經 Bastion 跳到 private 機器 | `ssh -i labsuser.pem -J ec2-user@{bastion} ec2-user@{web 私有 IP}` 登入成功 |
 | NET-06.4 | 平時停止，需要除錯時才啟動，不放進 ASG（提案 4.1 節） | 沒有在除錯時，Bastion 狀態為 stopped |
+| NET-06.5 | AMI 以 `AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>` 參數取得，不寫死 ID | `network.yaml` 中沒有 `ami-` 開頭的字串 |
 
 ## SEC Security Groups
 
@@ -160,7 +160,7 @@
 | AMI-02.1 | 基底映像從 SSM 參數取得，不寫死 ID | 腳本中沒有 `ami-` 開頭的字串 |
 | AMI-02.2 | 在 `cloudtube-public-a` 開一台 t3.small 的 `cloudtube-ami-builder`，子網路 ID 從 `cloudtube-network` 的匯出值讀取 | 執行中可在 EC2 看到這台機器 |
 | AMI-02.3 | 以 user data 安裝 AMI-01.2–AMI-01.7 的軟體，任一項版本檢查失敗就中止 | 故意改錯下載網址時，腳本以非零結束碼退出 |
-| AMI-02.4 | 建立名為 `cloudtube-base-{YYYYMMDD}` 的 AMI，等到 available | `describe-images` 狀態 available |
+| AMI-02.4 | 建立 AMI-01.8 命名的 AMI，等到 available | `describe-images` 狀態 available |
 | AMI-02.5 | 不論成功或失敗都終止 `cloudtube-ami-builder` | 成功與失敗兩種情況跑完後，EC2 中都沒有這台機器 |
 | AMI-02.6 | 標準輸出的最後一行是 AMI ID | `build-ami.sh \| tail -1` 得到 `ami-` 開頭的字串 |
 
@@ -375,7 +375,7 @@
 
 ### DEP-04 開機流程
 
-取代 DEP-02.8 與 DEP-02.9 的第 1 週設定。
+取代 DEP-02.8 的第 1 週 user data。
 
 | 編號 | 需求 | 驗收 |
 |---|---|---|
