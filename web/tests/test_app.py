@@ -1,14 +1,11 @@
-import runpy
-from pathlib import Path
-
 import pytest
+
+from web.app import app
 
 
 @pytest.fixture
-def client():
-    app_path = Path(__file__).resolve().parents[1] / "app.py"
-    app = runpy.run_path(str(app_path))["app"]
-    app.config["TESTING"] = True
+def client(monkeypatch):
+    monkeypatch.setitem(app.config, "TESTING", True)
 
     with app.test_client() as client:
         yield client
