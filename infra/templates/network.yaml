@@ -1,0 +1,409 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudTube network stack (SPEC NET, SEC, LB-01). VPC across two AZs, NAT per AZ,
+  S3 and DynamoDB gateway endpoints, Bastion, security groups and the ALB.
+
+Parameters:
+  AdminCidr:
+    Type: String
+    Description: Your public IP as a /32, allowed to SSH into the Bastion (SEC-02.1).
+    AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/32$'
+    ConstraintDescription: must be a single address in /32 form, e.g. 203.0.113.7/32
+  BastionAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: AL2023 image for the Bastion, resolved from SSM (NET-06.5).
+
+Resources:
+  # ---------- NET-01 VPC ----------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      Tags:
+        - { Key: Name, Value: cloudtube-vpc }
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- NET-02 Subnets ----------
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Sub "${AWS::Region}a"
+      CidrBlock: 10.0.0.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: Name, Value: cloudtube-public-a }
+        - { Key: Project, Value: cloudtube }
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Sub "${AWS::Region}b"
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: Name, Value: cloudtube-public-b }
+        - { Key: Project, Value: cloudtube }
+
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Sub "${AWS::Region}a"
+      CidrBlock: 10.0.10.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: cloudtube-private-a }
+        - { Key: Project, Value: cloudtube }
+
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Sub "${AWS::Region}b"
+      CidrBlock: 10.0.11.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: cloudtube-private-b }
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- NET-03 Internet Gateway and public routes ----------
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - { Key: Name, Value: cloudtube-igw }
+        - { Key: Project, Value: cloudtube }
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: cloudtube-public-rt }
+        - { Key: Project, Value: cloudtube }
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetARouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetBRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  # ---------- NET-04 NAT Gateways and private routes ----------
+  NatEipA:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: cloudtube-nat-a-eip }
+        - { Key: Project, Value: cloudtube }
+
+  NatEipB:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: cloudtube-nat-b-eip }
+        - { Key: Project, Value: cloudtube }
+
+  NatGatewayA:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEipA.AllocationId
+      SubnetId: !Ref PublicSubnetA
+      ConnectivityType: public
+      Tags:
+        - { Key: Name, Value: cloudtube-nat-a }
+        - { Key: Project, Value: cloudtube }
+
+  NatGatewayB:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEipB.AllocationId
+      SubnetId: !Ref PublicSubnetB
+      ConnectivityType: public
+      Tags:
+        - { Key: Name, Value: cloudtube-nat-b }
+        - { Key: Project, Value: cloudtube }
+
+  PrivateRouteTableA:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: cloudtube-private-rt-a }
+        - { Key: Project, Value: cloudtube }
+
+  PrivateRouteTableB:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: cloudtube-private-rt-b }
+        - { Key: Project, Value: cloudtube }
+
+  PrivateDefaultRouteA:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTableA
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGatewayA
+
+  PrivateDefaultRouteB:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTableB
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGatewayB
+
+  PrivateSubnetARouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetA
+      RouteTableId: !Ref PrivateRouteTableA
+
+  PrivateSubnetBRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetB
+      RouteTableId: !Ref PrivateRouteTableB
+
+  # ---------- NET-05 Gateway endpoints ----------
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcEndpointType: Gateway
+      RouteTableIds:
+        - !Ref PrivateRouteTableA
+        - !Ref PrivateRouteTableB
+      Tags:
+        - { Key: Name, Value: cloudtube-s3-endpoint }
+        - { Key: Project, Value: cloudtube }
+
+  DynamoDbEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.dynamodb"
+      VpcEndpointType: Gateway
+      RouteTableIds:
+        - !Ref PrivateRouteTableA
+        - !Ref PrivateRouteTableB
+      Tags:
+        - { Key: Name, Value: cloudtube-ddb-endpoint }
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- SEC Security groups ----------
+  # SEC-05.1: egress is left at the default (all traffic to 0.0.0.0/0).
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: cloudtube-alb-sg
+      GroupDescription: CloudTube ALB, HTTP and HTTPS from anywhere
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: "HTTP, redirected to HTTPS once a certificate exists" }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS }
+      Tags:
+        - { Key: Name, Value: cloudtube-alb-sg }
+        - { Key: Project, Value: cloudtube }
+
+  BastionSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: cloudtube-bastion-sg
+      GroupDescription: CloudTube Bastion, SSH from the admin address only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref AdminCidr, Description: SSH from admin }
+      Tags:
+        - { Key: Name, Value: cloudtube-bastion-sg }
+        - { Key: Project, Value: cloudtube }
+
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: cloudtube-web-sg
+      GroupDescription: CloudTube Web, HTTP from the ALB and SSH from the Bastion
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, SourceSecurityGroupId: !Ref AlbSecurityGroup, Description: HTTP from ALB }
+        - { IpProtocol: tcp, FromPort: 22, ToPort: 22, SourceSecurityGroupId: !Ref BastionSecurityGroup, Description: SSH from Bastion }
+      Tags:
+        - { Key: Name, Value: cloudtube-web-sg }
+        - { Key: Project, Value: cloudtube }
+
+  WorkerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: cloudtube-worker-sg
+      GroupDescription: CloudTube Worker, SSH from the Bastion only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 22, ToPort: 22, SourceSecurityGroupId: !Ref BastionSecurityGroup, Description: SSH from Bastion }
+      Tags:
+        - { Key: Name, Value: cloudtube-worker-sg }
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- NET-06 Bastion ----------
+  # NET-06.4: stop it from the console when not debugging. CloudFormation does not
+  # start it again on later stack updates.
+  Bastion:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref BastionAmiId
+      InstanceType: t3.micro
+      KeyName: vockey
+      IamInstanceProfile: LabInstanceProfile
+      SubnetId: !Ref PublicSubnetA
+      SecurityGroupIds:
+        - !Ref BastionSecurityGroup
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+        - { Key: Name, Value: cloudtube-bastion }
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- LB-01 ALB ----------
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Name: cloudtube-alb
+      Type: application
+      Scheme: internet-facing
+      Subnets:
+        - !Ref PublicSubnetA
+        - !Ref PublicSubnetB
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+      Tags:
+        - { Key: Name, Value: cloudtube-alb }
+        - { Key: Project, Value: cloudtube }
+
+Outputs:
+  # Every resource the stack builds is listed here, in template order, and
+  # exported as cloudtube-<key> (CFN-01.3). Routes, route table associations and
+  # the IGW attachment only link other resources, so they have nothing to export.
+
+  # NET-01
+  VpcId:
+    Value: !Ref Vpc
+    Export: { Name: cloudtube-VpcId }
+
+  # NET-02
+  PublicSubnetA:
+    Value: !Ref PublicSubnetA
+    Export: { Name: cloudtube-PublicSubnetA }
+  PublicSubnetB:
+    Value: !Ref PublicSubnetB
+    Export: { Name: cloudtube-PublicSubnetB }
+  PrivateSubnetA:
+    Value: !Ref PrivateSubnetA
+    Export: { Name: cloudtube-PrivateSubnetA }
+  PrivateSubnetB:
+    Value: !Ref PrivateSubnetB
+    Export: { Name: cloudtube-PrivateSubnetB }
+
+  # NET-03
+  InternetGatewayId:
+    Value: !Ref InternetGateway
+    Export: { Name: cloudtube-InternetGatewayId }
+  PublicRouteTableId:
+    Value: !Ref PublicRouteTable
+    Export: { Name: cloudtube-PublicRouteTableId }
+
+  # NET-04
+  NatPublicIpA:
+    Description: Source address of traffic leaving private-a.
+    Value: !Ref NatEipA
+    Export: { Name: cloudtube-NatPublicIpA }
+  NatPublicIpB:
+    Description: Source address of traffic leaving private-b.
+    Value: !Ref NatEipB
+    Export: { Name: cloudtube-NatPublicIpB }
+  NatGatewayAId:
+    Value: !Ref NatGatewayA
+    Export: { Name: cloudtube-NatGatewayAId }
+  NatGatewayBId:
+    Value: !Ref NatGatewayB
+    Export: { Name: cloudtube-NatGatewayBId }
+  PrivateRouteTableAId:
+    Value: !Ref PrivateRouteTableA
+    Export: { Name: cloudtube-PrivateRouteTableAId }
+  PrivateRouteTableBId:
+    Value: !Ref PrivateRouteTableB
+    Export: { Name: cloudtube-PrivateRouteTableBId }
+
+  # NET-05
+  S3EndpointId:
+    Value: !Ref S3Endpoint
+    Export: { Name: cloudtube-S3EndpointId }
+  DynamoDbEndpointId:
+    Value: !Ref DynamoDbEndpoint
+    Export: { Name: cloudtube-DynamoDbEndpointId }
+
+  # SEC
+  AlbSecurityGroupId:
+    Value: !Ref AlbSecurityGroup
+    Export: { Name: cloudtube-AlbSecurityGroupId }
+  BastionSecurityGroupId:
+    Value: !Ref BastionSecurityGroup
+    Export: { Name: cloudtube-BastionSecurityGroupId }
+  WebSecurityGroupId:
+    Value: !Ref WebSecurityGroup
+    Export: { Name: cloudtube-WebSecurityGroupId }
+  WorkerSecurityGroupId:
+    Value: !Ref WorkerSecurityGroup
+    Export: { Name: cloudtube-WorkerSecurityGroupId }
+
+  # NET-06
+  BastionInstanceId:
+    Value: !Ref Bastion
+    Export: { Name: cloudtube-BastionInstanceId }
+  BastionPublicIp:
+    Description: >-
+      Address at stack creation only. It changes every time the Bastion is
+      stopped and started (NET-06.4), so it is not exported; look it up in EC2.
+    Value: !GetAtt Bastion.PublicIp
+
+  # LB-01
+  AlbArn:
+    Value: !Ref Alb
+    Export: { Name: cloudtube-AlbArn }
+  AlbDnsName:
+    Value: !GetAtt Alb.DNSName
+    Export: { Name: cloudtube-AlbDnsName }
+  AppBaseUrl:
+    Description: Site address users open, also the Cognito callback base (CFN-01.2).
+    Value: !Sub "https://${Alb.DNSName}"
+    Export: { Name: cloudtube-AppBaseUrl }

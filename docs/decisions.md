@@ -18,3 +18,12 @@
 - 連帶影響：
   - 實驗一拿掉 CloudFront 參考線，只比較 S3 和 nginx 快取（D）。
   - 影片網址改為和網站同來源的 `/videos/...` 相對路徑，contracts.md 已移除 `CLOUDFRONT_DOMAIN`。
+
+## D3. 第 1 週直接寫 CloudFormation（2026-12-03）
+
+- 相關：A
+- 提案寫法：第 9 節時程，第 1 週以 Console 手動建置網路、ALB、Web ASG，第 2 週再寫成 CloudFormation。
+- 原因：
+  - 兩個 NAT Gateway 與 ALB 按小時計費，Lab session 結束後仍持續扣額度。有範本才能每天收工時刪除、隔天重建。
+  - 手動建置的資源到第 2 週要刪掉以範本重建，同一套環境會建兩次、驗收兩次。
+- 決定：第 1 週就以 `network.yaml` 與第 1 週版 `compute.yaml` 部署網路與 Web，AMI 以腳本建置。第 2 週照原計畫補上資料層、nginx 快取、HTTPS 與 Worker。各週內容不變，只改建置方式。
