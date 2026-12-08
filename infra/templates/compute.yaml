@@ -1,0 +1,132 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudTube compute stack, week 1 version (SPEC DEP-02, LB-02, LB-03, ASG-01,
+  ASG-02). Web launch template, target group, HTTP listener and the Web ASG.
+  Web servers only run nginx answering /healthz. Week 2 replaces the user data
+  with the real boot, and adds HTTPS and the Worker ASG.
+
+Parameters:
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Description: cloudtube-base-* image built by infra/scripts/build-ami.sh.
+
+Resources:
+  # ---------- DEP-02 Launch template ----------
+  WebLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: cloudtube-web-lt
+      TagSpecifications:
+        - ResourceType: launch-template
+          Tags:
+            - { Key: Project, Value: cloudtube }
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: t3.small
+        KeyName: vockey
+        IamInstanceProfile: { Name: LabInstanceProfile }
+        SecurityGroupIds:
+          - !ImportValue cloudtube-WebSecurityGroupId
+        MetadataOptions:
+          HttpTokens: required
+          HttpEndpoint: enabled
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: { VolumeType: gp3, VolumeSize: 20, DeleteOnTermination: true }
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - { Key: Name, Value: cloudtube-web }
+              - { Key: Project, Value: cloudtube }
+          - ResourceType: volume
+            Tags:
+              - { Key: Project, Value: cloudtube }
+        # DEP-02.8: temporary. Replace the AL2023 default nginx.conf (its own
+        # default server would clash on port 80) with one that answers /healthz.
+        UserData:
+          Fn::Base64: |
+            #!/bin/bash
+            set -euo pipefail
+            cat >/etc/nginx/nginx.conf <<'EOF'
+            user nginx;
+            worker_processes auto;
+            pid /run/nginx.pid;
+            events { worker_connections 1024; }
+            http {
+                server {
+                    listen 80 default_server;
+                    location = /healthz { return 200 "ok\n"; }
+                    location / { return 200 "cloudtube week 1, served by $hostname\n"; }
+                }
+            }
+            EOF
+            nginx -t
+            systemctl start nginx
+
+  # ---------- LB-02 Target group ----------
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: cloudtube-web-tg
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      VpcId: !ImportValue cloudtube-VpcId
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /healthz
+      Matcher: { HttpCode: "200" }
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        - { Key: deregistration_delay.timeout_seconds, Value: "30" }
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- LB-03 HTTP listener ----------
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !ImportValue cloudtube-AlbArn
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargetGroup
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- ASG-01 Web ASG ----------
+  WebAsg:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: cloudtube-web-asg
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WebLaunchTemplate
+        Version: !GetAtt WebLaunchTemplate.LatestVersionNumber
+      VPCZoneIdentifier:
+        - !ImportValue cloudtube-PrivateSubnetA
+        - !ImportValue cloudtube-PrivateSubnetB
+      MinSize: "2"
+      MaxSize: "3"
+      DesiredCapacity: "2"
+      TargetGroupARNs:
+        - !Ref WebTargetGroup
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 300
+      Tags:
+        - { Key: Project, Value: cloudtube, PropagateAtLaunch: false }
+
+  # ---------- ASG-02 Web scaling ----------
+  WebCpuPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: cloudtube-web-cpu
+      AutoScalingGroupName: !Ref WebAsg
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ASGAverageCPUUtilization
+        TargetValue: 50
+

@@ -149,7 +149,7 @@
 | AMI-01.4 | 以 dnf 安裝 nginx，不設為開機啟動 | `nginx -v` 成功，`systemctl is-enabled nginx` 回 disabled |
 | AMI-01.5 | uv 放在 `/usr/local/bin/uv` | `uv --version` 成功 |
 | AMI-01.6 | 以 uv 安裝 Python 3.12 到 `/opt/uv/python`（`UV_PYTHON_INSTALL_DIR`），裝在 root 家目錄的話 `cloudtube` 使用者讀不到 | `UV_PYTHON_INSTALL_DIR=/opt/uv/python uv python find 3.12` 印出 `/opt/uv/python` 下的路徑 |
-| AMI-01.7 | 以 dnf 安裝 `aws-cfn-bootstrap`，供 ASG-05.4 送 `cfn-signal` | `/opt/aws/bin/cfn-signal --version` 成功 |
+| AMI-01.7 | 以 dnf 安裝 `aws-cfn-bootstrap`，供 ASG-05.4 送 `cfn-signal` | `/opt/aws/bin/cfn-signal --help` 成功（它沒有 `--version` 選項） |
 | AMI-01.8 | AMI 名稱 `cloudtube-base-{YYYYMMDD-HHMM}`（UTC），同一天重建不會撞名 | `describe-images --owners self` 查得到，狀態 available |
 | AMI-01.9 | 建置用的暫時機器在 AMI 完成後終止 | EC2 中沒有 `cloudtube-ami-builder` 處於 running 或 stopped |
 
@@ -159,7 +159,7 @@
 |---|---|---|
 | AMI-02.1 | 基底映像從 SSM 參數取得，不寫死 ID | 腳本中沒有 `ami-` 開頭的字串 |
 | AMI-02.2 | 在 `cloudtube-public-a` 開一台 t3.small 的 `cloudtube-ami-builder`，子網路 ID 從 `cloudtube-network` 的匯出值讀取 | 執行中可在 EC2 看到這台機器 |
-| AMI-02.3 | 以 user data 安裝 AMI-01.2–AMI-01.7 的軟體，任一項版本檢查失敗就中止 | 故意改錯下載網址時，腳本以非零結束碼退出 |
+| AMI-02.3 | 安裝步驟寫在 `infra/scripts/ami-install.sh`，以 user data 交給建置機，安裝 AMI-01.2–AMI-01.7 的軟體，任一項版本檢查失敗就中止 | 故意改錯下載網址時，腳本以非零結束碼退出 |
 | AMI-02.4 | 建立 AMI-01.8 命名的 AMI，等到 available | `describe-images` 狀態 available |
 | AMI-02.5 | 不論成功或失敗都終止 `cloudtube-ami-builder` | 成功與失敗兩種情況跑完後，EC2 中都沒有這台機器 |
 | AMI-02.6 | 標準輸出的最後一行是 AMI ID | `build-ami.sh \| tail -1` 得到 `ami-` 開頭的字串 |
@@ -197,7 +197,7 @@
 |---|---|---|
 | LB-02.1 | 建立 `cloudtube-web-tg`：HTTP 80、target type instance、VPC `cloudtube-vpc` | `describe-target-groups` 各欄位相符 |
 | LB-02.2 | 健康檢查 `GET /healthz`，成功碼 200 | `HealthCheckPath` 與 `Matcher.HttpCode` 相符 |
-| LB-02.3 | 間隔 15 秒，連續 2 次成功為健康，3 次失敗為不健康 | `HealthCheckIntervalSeconds`、`HealthyThresholdCount`、`UnhealthyThresholdCount` 相符 |
+| LB-02.3 | 間隔 15 秒，逾時 5 秒，連續 2 次成功為健康，3 次失敗為不健康 | `HealthCheckIntervalSeconds`、`HealthCheckTimeoutSeconds`、`HealthyThresholdCount`、`UnhealthyThresholdCount` 相符 |
 | LB-02.4 | Deregistration delay 30 秒 | `describe-target-group-attributes` 的 `deregistration_delay.timeout_seconds` 為 30 |
 | LB-02.5 | ASG-01 的機器全部健康 | `describe-target-health` 中每台都是 healthy |
 

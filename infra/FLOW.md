@@ -9,7 +9,7 @@ CloudFront 在 Learner Lab 不能用，第 2 週改做 nginx 快取（decisions.
 ```mermaid
 flowchart TD
     N["① templates/network.yaml ✅<br/>VPC、子網路、NAT、Endpoint、SG、Bastion、ALB<br/>SPEC：NET、SEC、LB-01"]
-    A["② scripts/build-ami.sh（與 lib.sh）<br/>做出 cloudtube-base AMI<br/>SPEC：AMI-01、AMI-02"]
+    A["② scripts/build-ami.sh（與 ami-install.sh、lib.sh）<br/>做出 cloudtube-base AMI<br/>SPEC：AMI-01、AMI-02"]
     C["③ templates/compute.yaml 第 1 週版<br/>Web Launch Template、Target Group、HTTP Listener、Web ASG<br/>Web 機器只跑回應 /healthz 的 nginx<br/>SPEC：DEP-02、LB-02、LB-03、ASG-01、ASG-02"]
 
     N -->|"public 子網路"| A
