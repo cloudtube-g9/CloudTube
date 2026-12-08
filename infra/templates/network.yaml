@@ -287,6 +287,8 @@ Resources:
         - !Ref BastionSecurityGroup
       MetadataOptions:
         HttpTokens: required
+        HttpEndpoint: enabled
+      PropagateTagsToVolumeOnCreation: true
       Tags:
         - { Key: Name, Value: cloudtube-bastion }
         - { Key: Project, Value: cloudtube }
