@@ -1,4 +1,4 @@
-# 從自己的 Windows 電腦把 experiments 程式傳到兩台實驗 EC2 並安裝。
+﻿# 從自己的 Windows 電腦把 experiments 程式傳到兩台實驗 EC2 並安裝。
 # repo 是私有的，EC2 上不能直接 git clone，所以由電腦打包 commit 過的內容傳上去。
 # 在 repo 根目錄的 PowerShell 執行：
 #   .\experiments\deploy.ps1 -Nginx 35.155.18.183 -Loadgen 52.89.194.169 -Bucket cloudtube-exp-123456789012
