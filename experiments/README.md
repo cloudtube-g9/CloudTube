@@ -60,13 +60,13 @@ bash setup_bucket.sh
    - 22、443：來源是 `exp-sg` 自己（壓測機 SSH 到 nginx、向 nginx 要片段）
 2. 開兩台 EC2，**放在同一個子網路**（同一個可用區），Security Group 都選 `exp-sg`，
    在「進階詳細資訊 → 使用者資料」貼上下面的內容（`BUCKET` 換成第 1 步的值）。
-   分支在合併到 main 之前先用 `exp/week1`。
+   分支在合併到 main 之前先用 `exp/cache-testbed`。
 
    **exp-nginx**：
 
    ```bash
    #!/bin/bash
-   git clone -b exp/week1 https://github.com/cloudtube-g9/CloudTube /opt/CloudTube
+   git clone -b exp/cache-testbed https://github.com/cloudtube-g9/CloudTube /opt/CloudTube
    bash /opt/CloudTube/experiments/nginx/install.sh cloudtube-exp-123456789012
    ```
 
@@ -74,7 +74,7 @@ bash setup_bucket.sh
 
    ```bash
    #!/bin/bash
-   git clone -b exp/week1 https://github.com/cloudtube-g9/CloudTube /home/ubuntu/CloudTube
+   git clone -b exp/cache-testbed https://github.com/cloudtube-g9/CloudTube /home/ubuntu/CloudTube
    bash /home/ubuntu/CloudTube/experiments/loadgen/install.sh
    ```
 
