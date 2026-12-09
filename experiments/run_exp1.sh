@@ -14,6 +14,7 @@
 #
 # 可調：ORDER（要跑哪幾輪）、DURATION、USERS、SEED、TAG（結果檔名前綴，預設日期時間）
 set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"  # uv 裝在這裡，非互動的 SSH 不一定有
 : "${S3_URL:?請設定 S3_URL}" "${NGINX_URL:?請設定 NGINX_URL}" "${NGINX_SSH:?請設定 NGINX_SSH}"
 SEG_BYTES=${SEG_BYTES:-2250000}
 ORDER=${ORDER:-"s3 nginx50 nginx100 nginx200"}
