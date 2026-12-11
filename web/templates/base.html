@@ -16,7 +16,26 @@
 
         <div class="nav-links">
             <a href="/">Home</a>
-            <a href="/upload">Upload</a>
+
+            {% if current_user %}
+
+                <a href="/upload">Upload</a>
+
+                <span class="nav-username">
+                    {{ current_user.username }}
+                </span>
+
+                {% if auth_disabled %}
+                    <span class="dev-mode">Dev Mode</span>
+                {% else %}
+                    <a href="/logout">Logout</a>
+                {% endif %}
+
+            {% else %}
+
+                <a href="/login">Login</a>
+
+            {% endif %}
         </div>
     </nav>
 

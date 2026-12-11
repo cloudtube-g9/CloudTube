@@ -1,8 +1,16 @@
+import hmac
 from uuid import uuid4
 
-from flask import Flask, render_template, request
+from flask import Flask, redirect, render_template, request, session, url_for
 
 from web.config import Config
+from web.services.auth_service import get_current_user
+from web.services.cognito_service import (
+    create_login_request,
+    exchange_code,
+    get_logout_url,
+    verify_id_token,
+)
 from web.services.dynamodb_service import (
     create_video,
     get_video,
@@ -22,6 +30,9 @@ def index():
 
 @app.get("/upload")
 def upload():
+    if get_current_user() is None:
+        return redirect(url_for("login"))
+
     return render_template("upload.html")
 
 
@@ -57,9 +68,10 @@ def healthz():
 
 @app.post("/api/uploads")
 def create_upload():
-    # 暫時只允許本機開發模式
-    if not app.config["AUTH_DISABLED"]:
-        return {"error": "Authentication required"}, 401
+    user = get_current_user()
+
+    if user is None:
+        return {"error": "Unauthorized"}, 401
 
     data = request.get_json(silent=True)
 
@@ -88,7 +100,7 @@ def create_upload():
     video_id = uuid4().hex
 
     # 本機測試使用的暫時身分
-    owner_sub = "local-dev-user"
+    owner_sub = user["sub"]
 
     try:
         upload_url = generate_upload_url(video_id)
@@ -177,6 +189,100 @@ def record_view(video_id):
         app.logger.exception("Failed to record view")
 
         return {"error": "Failed to record view"}, 500
+
+
+@app.get("/login")
+def login():
+    if app.config["AUTH_DISABLED"]:
+        return redirect(url_for("index"))
+
+    try:
+        login_url, oauth_data = create_login_request()
+
+        session["oauth"] = oauth_data
+
+        return redirect(login_url)
+
+    except Exception:
+        app.logger.exception("Failed to initialize login")
+
+        return {"error": "Login is unavailable"}, 500
+
+
+@app.get("/auth/callback")
+def auth_callback():
+    if app.config["AUTH_DISABLED"]:
+        return redirect(url_for("index"))
+
+    oauth_data = session.pop("oauth", None)
+
+    code = request.args.get("code")
+    state = request.args.get("state")
+
+    if request.args.get("error"):
+        return {"error": "Login failed"}, 400
+
+    if not oauth_data or not code or not state:
+        return {"error": "Invalid login callback"}, 400
+
+    if not hmac.compare_digest(
+        state.encode(),
+        oauth_data["state"].encode(),
+    ):
+        return {"error": "Invalid OAuth state"}, 400
+
+    try:
+        tokens = exchange_code(
+            code,
+            oauth_data["verifier"],
+        )
+
+        claims = verify_id_token(
+            tokens["id_token"],
+            oauth_data["nonce"],
+        )
+
+        session.clear()
+
+        session["user"] = {
+            "sub": claims["sub"],
+            "username": claims.get(
+                "cognito:username",
+                claims["sub"],
+            ),
+            "expires_at": claims["exp"],
+        }
+
+        return redirect(url_for("index"))
+
+    except Exception:
+        app.logger.exception("Authentication failed")
+
+        return {"error": "Authentication failed"}, 401
+
+
+@app.get("/logout")
+def logout():
+    session.clear()
+
+    if app.config["AUTH_DISABLED"]:
+        return redirect(url_for("index"))
+
+    try:
+        return redirect(get_logout_url())
+
+    except Exception:
+        app.logger.exception("Failed to initialize logout")
+
+        return redirect(url_for("index"))
+
+
+@app.context_processor
+def inject_current_user():
+    return {
+        "current_user": get_current_user(),
+        "auth_disabled": app.config["AUTH_DISABLED"],
+    }
 
 
 if __name__ == "__main__":
