@@ -6,21 +6,12 @@
 
 <h1>All Videos</h1>
 
-<div class="video-grid">
+<p id="video-status">Loading videos...</p>
 
-    {% for i in range(1, 7) %}
+<div id="video-grid" class="video-grid"></div>
 
-    <a class="video-card" href="/watch/video{{ i }}">
-        <div class="thumbnail">
-            ▶
-        </div>
+{% endblock %}
 
-        <h3>Sample Video {{ i }}</h3>
-        <p>0 views</p>
-    </a>
-
-    {% endfor %}
-
-</div>
-
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/index.js') }}"></script>
 {% endblock %}
