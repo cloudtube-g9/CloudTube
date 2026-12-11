@@ -13,11 +13,15 @@ from web.services.cognito_service import (
 )
 from web.services.dynamodb_service import (
     create_video,
+    delete_video,
     get_video,
     increment_views,
     list_ready_videos,
 )
-from web.services.s3_service import generate_upload_url
+from web.services.s3_service import (
+    delete_video_files,
+    generate_upload_url,
+)
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -44,6 +48,10 @@ def watch(video_id):
         if item is None or item["status"] != "READY":
             return "Video not available", 404
 
+        user = get_current_user()
+
+        can_delete = user is not None and item.get("owner_sub") == user["sub"]
+
         video = {
             "video_id": video_id,
             "title": item["title"],
@@ -51,6 +59,7 @@ def watch(video_id):
             "duration_sec": float(item.get("duration_sec", 0)),
             "playlist_url": f"/videos/{video_id}/master.m3u8",
             "thumbnail_url": f"/videos/{video_id}/thumb.jpg",
+            "can_delete": can_delete,
         }
 
         return render_template("watch.html", video=video)
@@ -283,6 +292,38 @@ def inject_current_user():
         "current_user": get_current_user(),
         "auth_disabled": app.config["AUTH_DISABLED"],
     }
+
+
+@app.delete("/api/videos/<video_id>")
+def remove_video(video_id):
+    user = get_current_user()
+
+    if user is None:
+        return {"error": "Unauthorized"}, 401
+
+    try:
+        item = get_video(video_id)
+
+        if item is None:
+            return {"error": "Video not found"}, 404
+
+        if item.get("owner_sub") != user["sub"]:
+            return {"error": "Forbidden"}, 403
+
+        if item["status"] not in {"READY", "FAILED"}:
+            return {"error": "Video is still being processed"}, 409
+
+        delete_video_files(video_id)
+
+        if not delete_video(video_id, user["sub"]):
+            return {"error": "Video changed during deletion"}, 409
+
+        return "", 204
+
+    except Exception:
+        app.logger.exception("Failed to delete video")
+
+        return {"error": "Failed to delete video"}, 500
 
 
 if __name__ == "__main__":

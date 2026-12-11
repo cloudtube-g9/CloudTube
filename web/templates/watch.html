@@ -31,7 +31,21 @@
     </select>
 
     <p id="player-status">Loading video...</p>
+    {% if video.can_delete %}
 
+        <div class="delete-section">
+            <button
+                id="delete-btn"
+                class="delete-btn"
+                type="button"
+            >
+                Delete Video
+            </button>
+
+            <p id="delete-status"></p>
+        </div>
+
+    {% endif %}
 </div>
 
 {% endblock %}
@@ -40,5 +54,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
 <script src="{{ url_for('static', filename='js/watch.js') }}"></script>
+
+{% if video.can_delete %}
+<script src="{{ url_for('static', filename='js/delete.js') }}"></script>
+{% endif %}
 
 {% endblock %}
