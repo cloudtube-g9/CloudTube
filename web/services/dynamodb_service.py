@@ -108,3 +108,23 @@ def increment_views(video_id: str) -> bool:
         return False
 
     return True
+
+
+def delete_video(video_id: str, owner_sub: str) -> bool:
+    table = get_videos_table()
+
+    try:
+        table.delete_item(
+            Key={
+                "video_id": video_id,
+            },
+            ConditionExpression=("attribute_exists(video_id) AND owner_sub = :owner"),
+            ExpressionAttributeValues={
+                ":owner": owner_sub,
+            },
+        )
+
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+
+    return True
