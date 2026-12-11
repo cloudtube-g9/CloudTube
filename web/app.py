@@ -6,6 +6,7 @@ from web.config import Config
 from web.services.dynamodb_service import (
     create_video,
     get_video,
+    increment_views,
     list_ready_videos,
 )
 from web.services.s3_service import generate_upload_url
@@ -26,7 +27,27 @@ def upload():
 
 @app.get("/watch/<video_id>")
 def watch(video_id):
-    return render_template("watch.html", video_id=video_id)
+    try:
+        item = get_video(video_id)
+
+        if item is None or item["status"] != "READY":
+            return "Video not available", 404
+
+        video = {
+            "video_id": video_id,
+            "title": item["title"],
+            "views": int(item.get("views", 0)),
+            "duration_sec": float(item.get("duration_sec", 0)),
+            "playlist_url": f"/videos/{video_id}/master.m3u8",
+            "thumbnail_url": f"/videos/{video_id}/thumb.jpg",
+        }
+
+        return render_template("watch.html", video=video)
+
+    except Exception:
+        app.logger.exception("Failed to load video")
+
+        return "Failed to load video", 500
 
 
 @app.get("/healthz")
@@ -142,6 +163,20 @@ def video_status(video_id):
         app.logger.exception("Failed to get video status")
 
         return {"error": "Failed to get video status"}, 500
+
+
+@app.post("/api/videos/<video_id>/view")
+def record_view(video_id):
+    try:
+        if not increment_views(video_id):
+            return {"error": "Video not available"}, 404
+
+        return "", 204
+
+    except Exception:
+        app.logger.exception("Failed to record view")
+
+        return {"error": "Failed to record view"}, 500
 
 
 if __name__ == "__main__":

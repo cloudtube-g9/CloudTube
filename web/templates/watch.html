@@ -1,26 +1,44 @@
 {% extends "base.html" %}
 
-{% block title %}Watch - CloudTube{% endblock %}
+{% block title %}{{ video.title }} - CloudTube{% endblock %}
 
 {% block content %}
 
-<div class="watch-panel">
+<div
+    class="watch-panel"
+    id="watch-panel"
+    data-video-id="{{ video.video_id }}"
+    data-playlist-url="{{ video.playlist_url }}"
+>
 
-    <video id="player" controls></video>
+    <video
+        id="player"
+        controls
+        playsinline
+        poster="{{ video.thumbnail_url }}"
+    ></video>
 
-    <h1>{{ video_id }}</h1>
+    <h1>{{ video.title }}</h1>
 
-    <p>0 views</p>
+    <p id="view-count" data-views="{{ video.views }}">
+        {{ video.views }} views
+    </p>
 
     <label for="quality">Quality:</label>
 
     <select id="quality" disabled>
         <option value="-1">Auto</option>
-        <option value="360">360p</option>
-        <option value="720">720p</option>
-        <option value="1080">1080p</option>
     </select>
 
+    <p id="player-status">Loading video...</p>
+
 </div>
+
+{% endblock %}
+
+{% block scripts %}
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js"></script>
+<script src="{{ url_for('static', filename='js/watch.js') }}"></script>
 
 {% endblock %}
