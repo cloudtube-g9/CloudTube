@@ -3,7 +3,11 @@ from uuid import uuid4
 from flask import Flask, render_template, request
 
 from web.config import Config
-from web.services.dynamodb_service import create_video
+from web.services.dynamodb_service import (
+    create_video,
+    get_video,
+    list_ready_videos,
+)
 from web.services.s3_service import generate_upload_url
 
 app = Flask(__name__)
@@ -84,6 +88,60 @@ def create_upload():
         "video_id": video_id,
         "upload_url": upload_url,
     }, 201
+
+
+@app.get("/api/videos")
+def videos():
+    try:
+        items = list_ready_videos()
+
+        result = []
+
+        for item in items:
+            video_id = item["video_id"]
+
+            result.append(
+                {
+                    "video_id": video_id,
+                    "title": item["title"],
+                    "duration_sec": float(item.get("duration_sec", 0)),
+                    "views": int(item.get("views", 0)),
+                    "created_at": item["created_at"],
+                    "thumbnail_url": f"/videos/{video_id}/thumb.jpg",
+                    "playlist_url": f"/videos/{video_id}/master.m3u8",
+                }
+            )
+
+        return {"videos": result}, 200
+
+    except Exception:
+        app.logger.exception("Failed to list videos")
+
+        return {"error": "Failed to list videos"}, 500
+
+
+@app.get("/api/videos/<video_id>")
+def video_status(video_id):
+    try:
+        item = get_video(video_id)
+
+        if item is None:
+            return {"error": "Video not found"}, 404
+
+        total = item.get("total_chunks")
+
+        return {
+            "video_id": video_id,
+            "status": item["status"],
+            "done": len(item.get("done_chunks", set())),
+            "total": int(total) if total is not None else None,
+            "error": item.get("error"),
+        }, 200
+
+    except Exception:
+        app.logger.exception("Failed to get video status")
+
+        return {"error": "Failed to get video status"}, 500
 
 
 if __name__ == "__main__":

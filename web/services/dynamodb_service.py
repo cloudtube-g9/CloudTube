@@ -38,3 +38,49 @@ def create_video(
     )
 
     return item
+
+
+def get_video(video_id: str) -> dict | None:
+    table = get_videos_table()
+
+    response = table.get_item(
+        Key={"video_id": video_id},
+        ConsistentRead=True,
+    )
+
+    return response.get("Item")
+
+
+def list_ready_videos() -> list[dict]:
+    table = get_videos_table()
+
+    scan_params = {
+        "FilterExpression": "#status = :ready",
+        "ExpressionAttributeNames": {
+            "#status": "status",
+        },
+        "ExpressionAttributeValues": {
+            ":ready": "READY",
+        },
+    }
+
+    videos = []
+
+    while True:
+        response = table.scan(**scan_params)
+
+        videos.extend(response.get("Items", []))
+
+        last_key = response.get("LastEvaluatedKey")
+
+        if not last_key:
+            break
+
+        scan_params["ExclusiveStartKey"] = last_key
+
+    videos.sort(
+        key=lambda video: video["created_at"],
+        reverse=True,
+    )
+
+    return videos
