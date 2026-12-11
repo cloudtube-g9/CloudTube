@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 
 from web.app import app
@@ -30,7 +32,17 @@ def test_upload(client):
     assert response.status_code == 200
 
 
-def test_watch(client):
+@patch("web.app.get_video")
+def test_watch(mock_get, client):
+    mock_get.return_value = {
+        "video_id": "video1",
+        "title": "Test Video",
+        "status": "READY",
+        "views": 0,
+        "duration_sec": 120,
+    }
+
     response = client.get("/watch/video1")
 
     assert response.status_code == 200
+    assert b"Test Video" in response.data

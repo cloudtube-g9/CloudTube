@@ -84,3 +84,27 @@ def list_ready_videos() -> list[dict]:
     )
 
     return videos
+
+
+def increment_views(video_id: str) -> bool:
+    table = get_videos_table()
+
+    try:
+        table.update_item(
+            Key={"video_id": video_id},
+            UpdateExpression="ADD #views :one",
+            ConditionExpression=("attribute_exists(video_id) AND #status = :ready"),
+            ExpressionAttributeNames={
+                "#views": "views",
+                "#status": "status",
+            },
+            ExpressionAttributeValues={
+                ":one": 1,
+                ":ready": "READY",
+            },
+        )
+
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+
+    return True

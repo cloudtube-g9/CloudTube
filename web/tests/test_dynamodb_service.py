@@ -1,7 +1,10 @@
 from unittest.mock import patch
 
+import pytest
+
 from web.services.dynamodb_service import (
     get_video,
+    increment_views,
     list_ready_videos,
 )
 
@@ -91,3 +94,53 @@ def test_list_ready_videos_empty(mock_table):
     table.scan.return_value = {"Items": []}
 
     assert list_ready_videos() == []
+
+
+@patch("web.services.dynamodb_service.get_videos_table")
+def test_increment_views(mock_table):
+    table = mock_table.return_value
+
+    assert increment_views("video1") is True
+
+    table.update_item.assert_called_once_with(
+        Key={"video_id": "video1"},
+        UpdateExpression="ADD #views :one",
+        ConditionExpression=("attribute_exists(video_id) AND #status = :ready"),
+        ExpressionAttributeNames={
+            "#views": "views",
+            "#status": "status",
+        },
+        ExpressionAttributeValues={
+            ":one": 1,
+            ":ready": "READY",
+        },
+    )
+
+
+@patch("web.services.dynamodb_service.get_videos_table")
+def test_increment_views_condition_failed(mock_table):
+    table = mock_table.return_value
+
+    class ConditionalCheckFailedException(Exception):
+        pass
+
+    table.meta.client.exceptions.ConditionalCheckFailedException = ConditionalCheckFailedException
+
+    table.update_item.side_effect = ConditionalCheckFailedException()
+
+    assert increment_views("video1") is False
+
+
+@patch("web.services.dynamodb_service.get_videos_table")
+def test_increment_views_database_error(mock_table):
+    table = mock_table.return_value
+
+    class ConditionalCheckFailedException(Exception):
+        pass
+
+    table.meta.client.exceptions.ConditionalCheckFailedException = ConditionalCheckFailedException
+
+    table.update_item.side_effect = RuntimeError("Database error")
+
+    with pytest.raises(RuntimeError):
+        increment_views("video1")
