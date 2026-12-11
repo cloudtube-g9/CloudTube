@@ -142,3 +142,16 @@ video {
 .video-card h3 {
     overflow-wrap: anywhere;
 }
+
+.nav-username {
+    color: #dddddd;
+    font-size: 14px;
+}
+
+.dev-mode {
+    color: #fbbf24;
+    font-size: 12px;
+    padding: 4px 8px;
+    border: 1px solid #fbbf24;
+    border-radius: 4px;
+}

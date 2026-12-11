@@ -26,7 +26,9 @@ def test_index(client):
     assert response.status_code == 200
 
 
-def test_upload(client):
+def test_upload(client, monkeypatch):
+    monkeypatch.setitem(app.config, "AUTH_DISABLED", True)
+
     response = client.get("/upload")
 
     assert response.status_code == 200
