@@ -109,7 +109,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 > 失敗訊息是 `ServiceLinkedRoleFailure`（帳號第一次用 Auto Scaling 時偶爾會發生）：刪掉這個 stack 再建一次即可。
 > 失敗訊息提到 instance 數量上限：把 `MaxSize` 改成 4 重來，並在交接文件記下上限（SPEC ASG-03.6 待確認）。
 
-確認：EC2 → **Auto Scaling Groups** → `cloudtube-dev-worker-asg`，Desired 1、Instances 1 台 InService。點進那台 EC2 用 Instance Connect 看 `sudo journalctl -u cloudtube-worker -f`，這次應該看到 `縮減保護啟用：cloudtube-dev-worker-asg / i-...`。
+確認：EC2 → **Auto Scaling Groups** → `cloudtube-dev-worker-asg`，Desired 1、Instances 1 台 InService。點進那台 EC2 用 Instance Connect 看 `sudo journalctl -u cloudtube-worker -b --no-pager | head -20`（`-b` 只看這次開機；AMI 會連 dev EC2 的舊 log 一起複製過來，不加的話最前面是舊機器的 log），這次應該看到 `縮減保護啟用：cloudtube-dev-worker-asg / i-...`。
 
 ## 4. 部署儀表板與警報
 
@@ -192,7 +192,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 
 ### 記錄這些數字（交給 A、寫報告）
 
-- 從送出影片到 Desired 變大花了幾分鐘？到新機器開始接工作又花幾分鐘？（看 ASG Activity 和新機器的 `journalctl` 第一行時間）
+- 從送出影片到 Desired 變大花了幾分鐘？到新機器開始接工作又花幾分鐘？（看 ASG Activity 和新機器 `sudo journalctl -u cloudtube-worker -b --no-pager | head -20` 的時間；一定要加 `-b`）
 - `ChunkTranscodeSeconds` 平均與 p95（之前實測 30 秒段約 53 秒）。
 - 6 支影片全部 READY 的時間，和 1 台時（約 6 分鐘 × 6 支 ≈ 36 分鐘）比較。
 - 縮減有沒有關掉正在轉檔的機器（應該沒有：任何影片都不該出現 `ChunkTranscodeSeconds` 異常長或重做）。
@@ -213,6 +213,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 | 症狀 | 原因 / 解法 |
 |---|---|
 | ASG 一直 1 台，BacklogPerWorker 圖沒有線 | 指標要 1～2 分鐘才出現；還是沒有的話確認 ASG 的 **Monitoring** 分頁有開 group metrics（範本已設 `MetricsCollection`） |
+| 新機器的 log 裡是 dev EC2 的主機名稱和舊時間 | AMI 複製了 dev EC2 的舊 log；`journalctl` 加 `-b` 只看這次開機 |
 | 新機器 `journalctl` 看到 `Permission denied` 讀 Python | 做 AMI 前沒照第 1 步第 2 點用 `/opt/uv/python` 重建 `.venv` |
 | ASG 建立失敗：`Volume of size 20GB is smaller than snapshot ..., expect size >= 30GB` | `RootVolumeGb` 比 AMI 快照小；刪掉失敗的 stack，用新版範本並把 `RootVolumeGb` 設成錯誤訊息要求的大小 |
 | log 出現 `Permission denied: '/var/tmp/cloudtube/...'` 或 `暫存資料夾 ... 無法寫入` | 資料夾是別的使用者建的，照第 1 步第 4 點重建後 `sudo systemctl restart cloudtube-worker` |
