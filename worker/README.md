@@ -63,7 +63,7 @@ uv run python worker/local_pipeline.py input.mp4 out/ 30
    sudo cp worker/deploy/cloudtube-worker.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now cloudtube-worker
    ```
    ```bash
-   journalctl -u cloudtube-worker -f
+   sudo journalctl -u cloudtube-worker -f
    ```
 
 ## 環境變數

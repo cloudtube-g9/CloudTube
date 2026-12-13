@@ -61,7 +61,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 6. 看 log：
 
    ```bash
-   journalctl -u cloudtube-worker -n 20 --no-pager
+   sudo journalctl -u cloudtube-worker -n 20 --no-pager
    ```
 
    應該看到：
@@ -102,7 +102,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 > 失敗訊息是 `ServiceLinkedRoleFailure`（帳號第一次用 Auto Scaling 時偶爾會發生）：刪掉這個 stack 再建一次即可。
 > 失敗訊息提到 instance 數量上限：把 `MaxSize` 改成 4 重來，並在交接文件記下上限（SPEC ASG-03.6 待確認）。
 
-確認：EC2 → **Auto Scaling Groups** → `cloudtube-dev-worker-asg`，Desired 1、Instances 1 台 InService。點進那台 EC2 用 Instance Connect 看 `journalctl -u cloudtube-worker -f`，這次應該看到 `縮減保護啟用：cloudtube-dev-worker-asg / i-...`。
+確認：EC2 → **Auto Scaling Groups** → `cloudtube-dev-worker-asg`，Desired 1、Instances 1 台 InService。點進那台 EC2 用 Instance Connect 看 `sudo journalctl -u cloudtube-worker -f`，這次應該看到 `縮減保護啟用：cloudtube-dev-worker-asg / i-...`。
 
 ## 4. 部署儀表板與警報
 
