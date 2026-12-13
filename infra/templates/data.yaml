@@ -1,0 +1,245 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudTube data stack (SPEC S3-02 to S3-04, DDB, SQS, COG, CFN-01). Raw and HLS
+  buckets, the videos table, split and transcode queues with their DLQs, and the
+  Cognito user pool. Deploy after cloudtube-network: it imports the S3 endpoint
+  ID and the site address from there.
+
+Resources:
+  # ---------- SQS-01 Queues ----------
+  # The DLQs come first because the main queues point at them.
+  SplitDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: cloudtube-split-dlq
+      MessageRetentionPeriod: 1209600 # 14 days
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  TranscodeDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: cloudtube-transcode-dlq
+      MessageRetentionPeriod: 1209600
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  SplitQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: cloudtube-split
+      VisibilityTimeout: 600 # 10 minutes
+      MessageRetentionPeriod: 345600 # 4 days
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt SplitDlq.Arn
+        maxReceiveCount: 3
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  TranscodeQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: cloudtube-transcode
+      VisibilityTimeout: 600
+      MessageRetentionPeriod: 345600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt TranscodeDlq.Arn
+        maxReceiveCount: 3
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- SQS-02 Queue policy ----------
+  # Lets S3 send upload events into cloudtube-split. The bucket ARN is written
+  # out instead of !GetAtt RawBucket.Arn: the bucket depends on this policy
+  # (see RawBucket), so referring back to it would be a circular dependency.
+  SplitQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref SplitQueue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: s3.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt SplitQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub "arn:aws:s3:::cloudtube-raw-${AWS::AccountId}"
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  # ---------- S3-02 Raw bucket, S3-04 upload events ----------
+  RawBucket:
+    Type: AWS::S3::Bucket
+    # S3 tests that it may send to the queue when the notification is created,
+    # so the queue policy has to exist first.
+    DependsOn: SplitQueuePolicy
+    Properties:
+      BucketName: !Sub "cloudtube-raw-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-after-7-days
+            Status: Enabled
+            ExpirationInDays: 7
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      # Browsers PUT straight to S3 with a presigned URL. Any origin is allowed
+      # because the URL itself carries the signature (contracts.md section 3).
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: ["*"]
+            AllowedMethods: [PUT]
+            AllowedHeaders: ["*"]
+            MaxAge: 3000
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt SplitQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - { Name: prefix, Value: uploads/ }
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- S3-03 HLS bucket ----------
+  HlsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "cloudtube-hls-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: intelligent-tiering
+            Status: Enabled
+            Transitions:
+              - StorageClass: INTELLIGENT_TIERING
+                TransitionInDays: 0
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  # Anyone may read, but only through the VPC's S3 gateway endpoint, so in
+  # practice only nginx inside the VPC can (decisions.md D2). Because the
+  # condition pins one endpoint, S3 does not count this policy as public and
+  # it coexists with BlockPublicPolicy above (S3-03.2).
+  HlsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref HlsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${HlsBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                aws:SourceVpce: !ImportValue cloudtube-S3EndpointId
+
+  # ---------- DDB-01 Videos table ----------
+  VideosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cloudtube-videos
+      AttributeDefinitions:
+        - { AttributeName: video_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: video_id, KeyType: HASH }
+      BillingMode: PAY_PER_REQUEST
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  # ---------- COG-01 User pool ----------
+  # Password policy is left at Cognito's default until B asks for another
+  # (COG-01.4).
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: cloudtube-users
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      UserPoolTags:
+        Project: cloudtube
+
+  # ---------- COG-02 App client ----------
+  # The localhost entries let B try the login flow from a laptop
+  # (http is allowed for localhost only). Remove them if B does not need them.
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: cloudtube-web
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs:
+        - !Sub
+          - "${Base}/auth/callback"
+          - Base: !ImportValue cloudtube-AppBaseUrl
+        - http://localhost:8000/auth/callback
+      LogoutURLs:
+        - !Sub
+          - "${Base}/"
+          - Base: !ImportValue cloudtube-AppBaseUrl
+        - http://localhost:8000/
+
+  # ---------- COG-03 Hosted UI domain ----------
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub "cloudtube-${AWS::AccountId}"
+      UserPoolId: !Ref UserPool
+
+Outputs:
+  # CFN-01.1 and CFN-01.4: output names match contracts.md section 7, each
+  # exported as cloudtube-<name> for compute.yaml to import.
+  RawBucketName:
+    Value: !Ref RawBucket
+    Export: { Name: cloudtube-RawBucketName }
+  HlsBucketName:
+    Value: !Ref HlsBucket
+    Export: { Name: cloudtube-HlsBucketName }
+  VideosTableName:
+    Value: !Ref VideosTable
+    Export: { Name: cloudtube-VideosTableName }
+  SplitQueueUrl:
+    Value: !Ref SplitQueue
+    Export: { Name: cloudtube-SplitQueueUrl }
+  TranscodeQueueUrl:
+    Value: !Ref TranscodeQueue
+    Export: { Name: cloudtube-TranscodeQueueUrl }
+  TranscodeQueueName:
+    Description: For the Worker scaling metric in compute.yaml (ASG-04.2).
+    Value: !GetAtt TranscodeQueue.QueueName
+    Export: { Name: cloudtube-TranscodeQueueName }
+  SplitDlqUrl:
+    Value: !Ref SplitDlq
+    Export: { Name: cloudtube-SplitDlqUrl }
+  TranscodeDlqUrl:
+    Value: !Ref TranscodeDlq
+    Export: { Name: cloudtube-TranscodeDlqUrl }
+  UserPoolId:
+    Value: !Ref UserPool
+    Export: { Name: cloudtube-UserPoolId }
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+    Export: { Name: cloudtube-UserPoolClientId }
+  CognitoDomain:
+    Description: Hosted UI host name, without https://.
+    Value: !Sub "cloudtube-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com"
+    Export: { Name: cloudtube-CognitoDomain }

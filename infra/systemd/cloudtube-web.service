@@ -1,0 +1,21 @@
+# Flask behind gunicorn, reached only through nginx on the same machine
+# (SPEC DEP-05, contracts.md section 7). boot.sh copies this file into
+# /etc/systemd/system/ on Web machines.
+[Unit]
+Description=CloudTube web (Flask on gunicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cloudtube
+Group=cloudtube
+EnvironmentFile=/etc/cloudtube.env
+WorkingDirectory=/opt/cloudtube
+# 127.0.0.1 only: the ALB reaches Flask through nginx, never directly (DEP-05.7).
+# Three workers suit a t3.small (2 vCPU, 2 GB).
+ExecStart=/opt/cloudtube/.venv/bin/gunicorn --bind 127.0.0.1:8000 --workers 3 --access-logfile - web.app:app
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

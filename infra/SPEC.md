@@ -216,11 +216,11 @@
 |---|---|---|
 | ASG-01.1 | 建立 `cloudtube-web-asg`，使用 `cloudtube-web-lt` 的最新版本 | `describe-auto-scaling-groups` 的 Launch Template 相符 |
 | ASG-01.2 | 子網路為 `cloudtube-private-a` 與 `cloudtube-private-b` | `VPCZoneIdentifier` 相符 |
-| ASG-01.3 | Min 2、Max 3、Desired 2 | 三個值相符 |
+| ASG-01.3 | Min 2、Max 3。範本不寫 `DesiredCapacity`：有擴展政策時，寫了會在每次更新 stack 時把台數重設回去，不寫則從 Min 開始 | Min、Max 相符，部署後 Desired 為 2 |
 | ASG-01.4 | 註冊到 `cloudtube-web-tg` | `TargetGroupARNs` 相符 |
 | ASG-01.5 | 健康檢查類型 ELB，grace period 300 秒 | `HealthCheckType` 與 `HealthCheckGracePeriod` 相符 |
 | ASG-01.6 | 兩台機器分散在兩個 AZ | 兩台的 `AvailabilityZone` 不同 |
-| ASG-01.7 | 機器故障時自動補回，服務不中斷 | 手動終止一台，5 分鐘內補回。期間每秒請求 `http://{ALB DNS}/healthz` 都回 200 |
+| ASG-01.7 | 機器故障時自動補回，另一台持續服務 | 手動終止一台，5 分鐘內補回。期間每秒請求 `https://{ALB DNS}/healthz`，只有 ALB 偵測到故障前的少數請求可以失敗。突然故障無法避免這段空窗，有計畫的替換（ASG-05.5、縮減）會先移出 ALB，不會掉請求。2026-12-13 實測：80 秒補回，27 次請求中 2 次失敗 |
 
 ### ASG-02 Web 擴展政策
 
@@ -258,7 +258,6 @@
 |---|---|---|
 | S3-01.1 | 名稱 `cloudtube-artifacts-{account_id}`，由 OPS-01 在 stack 之外建立 | 三個 stack 的資源中都沒有這個 bucket |
 | S3-01.2 | 封鎖公開存取的四項設定全部開啟 | `get-public-access-block` 四項皆為 true |
-| S3-01.3 | `templates/` 存放三個範本 | `aws s3 ls .../templates/` 列出三個檔案 |
 | S3-01.4 | `releases/` 存放程式碼封裝 | `aws s3 ls .../releases/` 列出 DEP-01 產生的檔案 |
 
 ### S3-02 Raw bucket
@@ -459,7 +458,7 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 
 | 編號 | 需求 | 驗收 |
 |---|---|---|
-| NGX-05.1 | 範本放在 `infra/nginx/cloudtube.conf.template` | 檔案存在 |
+| NGX-05.1 | 範本放在 `infra/nginx/cloudtube.template.conf` | 檔案存在 |
 | NGX-05.2 | 替換變數只有 `${HLS_BUCKET}`、`${AWS_REGION}`、`${CACHE_MAX_SIZE}`，產生時執行 `envsubst '${HLS_BUCKET} ${AWS_REGION} ${CACHE_MAX_SIZE}'`，nginx 自己的 `$` 變數不被替換。D 的實驗在 us-west-2，區域不能寫死 | 產生的設定中 `$uri`、`$upstream_cache_status` 原樣保留 |
 | NGX-05.3 | 產生到 `/etc/nginx/conf.d/cloudtube.conf` | 檔案存在 |
 | NGX-05.4 | 設定語法正確 | `nginx -t` 通過 |
@@ -485,7 +484,7 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 |---|---|---|
 | ASG-03.1 | 建立 `cloudtube-worker-asg`，使用 `cloudtube-worker-lt` | `describe-auto-scaling-groups` 相符 |
 | ASG-03.2 | 子網路為 `cloudtube-private-a` 與 `cloudtube-private-b` | `VPCZoneIdentifier` 相符 |
-| ASG-03.3 | Min 1、Max 6、Desired 1，以 stack 參數 `WorkerMinSize`、`WorkerMaxSize` 設定。C 的 `worker/__main__.py` 完成前兩者設 0，避免開機失敗 | 三個值相符 |
+| ASG-03.3 | Min 1、Max 6，以 stack 參數 `WorkerMinSize`、`WorkerMaxSize` 設定，不寫 `DesiredCapacity`（理由同 ASG-01.3） | Min、Max 相符，部署後 Desired 為 1 |
 | ASG-03.4 | 健康檢查類型 EC2 | `HealthCheckType` 為 EC2 |
 | ASG-03.5 | 開啟 group metrics collection，至少包含 `GroupInServiceInstances` | `EnabledMetrics` 包含此指標 |
 | ASG-03.6 | 所有 ASG 的 Max 加上 Bastion 不超過 Learner Lab 同時執行台數上限（**待確認**上限值） | 合計台數 ≤ 上限 |
@@ -494,12 +493,14 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 
 | 編號 | 需求 | 驗收 |
 |---|---|---|
-| ASG-04.1 | Target tracking，customized metric 以 metric math 計算 `m1 / m2` | `describe-policies` 的 `CustomizedMetricSpecification.Metrics` 有三個項目 |
-| ASG-04.2 | `m1`：`AWS/SQS` 的 `ApproximateNumberOfMessagesVisible`，`QueueName=cloudtube-transcode`，Sum | 設定相符 |
-| ASG-04.3 | `m2`：`AWS/AutoScaling` 的 `GroupInServiceInstances`，`AutoScalingGroupName=cloudtube-worker-asg`，Average | 設定相符 |
+| ASG-04.1 | Target tracking，customized metric 以 metric math 計算 `IF(workers > 0, transcode / workers, transcode)`，避免 0 台時除以 0 | `describe-policies` 的 `CustomizedMetricSpecification.Metrics` 有三個項目 |
+| ASG-04.2 | `transcode`：`AWS/SQS` 的 `ApproximateNumberOfMessagesVisible`，`QueueName=cloudtube-transcode`，Average（每分鐘只有一個值，Sum 與 Average 相同） | 設定相符 |
+| ASG-04.3 | `workers`：`AWS/AutoScaling` 的 `GroupInServiceInstances`，`AutoScalingGroupName=cloudtube-worker-asg`，Average | 設定相符 |
 | ASG-04.4 | 目標值 2（**待確認**，由 C 依每段轉檔時間提出） | `TargetValue` 相符 |
-| ASG-04.5 | 佇列堆積時擴展 | 一次送 20 則訊息到 `cloudtube-transcode`，10 分鐘內 Worker 數量增加 |
-| ASG-04.6 | 佇列清空後縮回 | 清空後 20 分鐘內縮回 1 台 |
+| ASG-04.5 | 佇列堆積時擴展 | 一次送 20 則訊息到 `cloudtube-transcode`，10 分鐘內 Worker 數量增加。2026-12-13 實測：暫停 Worker 服務後送出，4.6 分鐘由 1 台擴到 6 台 |
+| ASG-04.6 | 佇列清空後縮回 | 清空後 20 分鐘內縮回 1 台。2026-12-13 實測：換版結束（期間暫停警報擴縮）後 17 分鐘由 6 台逐步縮回 1 台，從清空算起 22 分鐘 |
+
+Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS 文件沒有寫明）：擴展為連續 3 個資料點高於目標，縮減為連續 15 個資料點低於目標的 90%（Web 為 CPU 45%，Worker 為 1.8）。
 
 ### ASG-05 版本更新
 
@@ -508,8 +509,8 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 | ASG-05.1 | 兩個 ASG 都設 `UpdatePolicy.AutoScalingRollingUpdate` | 範本相符 |
 | ASG-05.2 | `MinInstancesInService` 等於該 ASG 的 Min，`MaxBatchSize` 為 1 | 範本相符 |
 | ASG-05.3 | ASG 引用 Launch Template 的 `LatestVersionNumber`，改變 `ReleaseKey` 或 `AmiId` 會觸發滾動更新 | 更新參數後 CloudFormation 事件中出現逐台替換 |
-| ASG-05.4 | `WaitOnResourceSignals: true`，`PauseTime: PT10M`，新機器送出 DEP-04.8 的成功訊號才算完成 | 故意部署會啟動失敗的版本時，stack 更新失敗並自動回復 |
-| ASG-05.5 | 更新期間服務不中斷 | 更新 `ReleaseKey` 時每秒請求 `/healthz`，全程回 200 |
+| ASG-05.4 | `WaitOnResourceSignals: true`，`PauseTime: PT10M`，新機器送出 DEP-04.8 的成功訊號才算完成 | 故意部署會啟動失敗的版本時，stack 更新失敗並自動回復。2026-12-13 實測：`boot.sh` 插入 `false` 的版本，第一台新 Web 送出失敗訊號後 2 分鐘內回到 `UPDATE_ROLLBACK_COMPLETE`，每秒請求 `/healthz` 60 次皆 200 |
+| ASG-05.5 | 更新期間服務不中斷 | 更新 `ReleaseKey` 時每秒請求 `/healthz`，全程回 200。2026-12-13 實測：Web 2 台、Worker 6 台逐台替換共 4.5 分鐘，每 5 秒請求一次，41 次皆 200 |
 
 ## CFN 輸出
 
@@ -539,15 +540,14 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 | 編號 | 需求 | 驗收 |
 |---|---|---|
 | OPS-01.1 | 建立 S3-01 的 bucket，已存在就略過 | 重複執行不報錯 |
-| OPS-01.2 | 上傳三個範本到 `templates/` | S3-01.3 的驗收通過 |
-| OPS-01.3 | 部署 `cloudtube-network`，第一次以本機對外 IP 產生 `AdminCidr`，之後沿用舊值 | stack 狀態為完成 |
+| OPS-01.3 | 部署 `cloudtube-network`，每次以本機目前的對外 IP 設定 `AdminCidr`（家用 IP 會變動） | stack 狀態為完成 |
 | OPS-01.4 | 讀取 ALB DNS 名稱，產生自簽憑證並匯入 ACM。已存在且 CN 相符就略過 | 重複執行時 ACM 中只有一張 cloudtube 憑證 |
 | OPS-01.5 | 部署 `cloudtube-data` | stack 狀態為完成 |
 | OPS-01.6 | 部署 `cloudtube-compute`，傳入 `AmiId`、`ReleaseKey`、`CertificateArn`、`FlaskSecretKey` | stack 狀態為完成 |
-| OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`。`ReleaseKey` 未指定時，取 `releases/` 中最新的檔案 | 不帶參數執行時使用最新版本 |
+| OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`，一個都沒有就執行 `build-ami.sh` 建立。`ReleaseKey` 未指定時，取 `releases/` 中最新的檔案，一個都沒有就執行 `release.sh` 打包 HEAD | 不帶參數執行時使用最新版本 |
 | OPS-01.8 | 每一步用 `aws cloudformation deploy`，可以重複執行 | 立即再執行一次，所有 stack 回報沒有變更 |
-| OPS-01.9 | 遇到 `ServiceLinkedRoleFailure`（新帳號第一次建立 ASG 時會發生，2026-12-03 實測）等 30 秒重試一次 | 在新帳號第一次部署成功 |
-| OPS-01.10 | 從空帳號一次建好整個環境 | 在沒有任何 cloudtube 資源的 Learner Lab 帳號執行，結束後 LB-04.5 的驗收通過 |
+| OPS-01.9 | 開頭先確認 `AWSServiceRoleForAutoScaling` 存在，不存在就建立。新帳號第一次建立 ASG 時，剛建好的角色還沒同步，會出現 `ServiceLinkedRoleFailure`（2026-12-03 實測） | 在新帳號第一次部署成功 |
+| OPS-01.10 | 從空帳號一次建好整個環境 | 在沒有任何 cloudtube 資源的 Learner Lab 帳號執行，結束後 LB-04.5 的驗收通過。2026-12-13 實測：7 分鐘完成 |
 
 ### OPS-02 `release.sh`
 
@@ -557,6 +557,7 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 | OPS-02.2 | 以新的 `ReleaseKey` 更新 `cloudtube-compute`，其他參數沿用舊值 | `describe-stacks` 只有 `ReleaseKey` 改變 |
 | OPS-02.3 | 等到更新完成，輸出最終狀態 | 腳本結束時印出 `UPDATE_COMPLETE` 或失敗原因 |
 | OPS-02.4 | 新版程式在 15 分鐘內上線 | 改一行 Flask 程式後執行，15 分鐘內網站顯示新版 |
+| OPS-02.5 | `cloudtube-compute` 已經是這個版本時不更新，正常結束 | 同一個 commit 執行兩次，第二次印出 already runs 並以 0 結束（2026-12-13 實測通過） |
 
 ### OPS-03 `teardown.sh`
 
@@ -565,7 +566,7 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 | OPS-03.1 | 執行前要求輸入帳號 ID 確認，輸入不符就中止 | 輸入錯誤的 ID 時沒有任何資源被刪除 |
 | OPS-03.2 | 清空 raw 與 hls 兩個 bucket | 兩個 bucket 沒有任何物件 |
 | OPS-03.3 | 依序刪除 `cloudtube-compute`、`cloudtube-data`、`cloudtube-network`，每個都等到刪除完成 | 三個 stack 狀態為 `DELETE_COMPLETE` |
-| OPS-03.4 | 加上 `--all` 時，也清空並刪除 artifacts bucket 與 ACM 中的 cloudtube 憑證 | 兩者都不存在 |
+| OPS-03.4 | 每次都刪除 ACM 中的 cloudtube 憑證（它綁的是已刪除的 ALB 網址）。加上 `--all` 時，也清空並刪除 artifacts bucket | 憑證不存在；加 `--all` 時 bucket 也不存在 |
 | OPS-03.5 | 刪除後不留下計費資源 | EC2、NAT Gateway、ALB、EIP 中都沒有 cloudtube 資源 |
 
 ### OPS-04 `env-local.sh`

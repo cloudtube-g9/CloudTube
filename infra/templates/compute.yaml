@@ -1,17 +1,37 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  CloudTube compute stack, week 1 version (SPEC DEP-02, LB-02, LB-03, ASG-01,
-  ASG-02). Web launch template, target group, HTTP listener and the Web ASG.
-  Web servers only run nginx answering /healthz. Week 2 replaces the user data
-  with the real boot, and adds HTTPS and the Worker ASG.
+  CloudTube compute stack (SPEC DEP-02, DEP-04, LB-02 to LB-04, ASG-01 to
+  ASG-05). Web and Worker launch templates and ASGs, the target group, and
+  the HTTP and HTTPS listeners. Each new machine downloads the release named
+  by ReleaseKey and runs infra/boot.sh.
 
 Parameters:
   AmiId:
     Type: AWS::EC2::Image::Id
     Description: cloudtube-base-* image built by infra/scripts/build-ami.sh.
+  ReleaseKey:
+    Type: String
+    Description: Release in the artifacts bucket, e.g. releases/abc1234.tar.gz (DEP-04.2).
+    AllowedPattern: '^releases/[0-9a-f]+\.tar\.gz$'
+  CertificateArn:
+    Type: String
+    Description: Self-signed certificate imported into ACM by deploy.sh (LB-04.4).
+  FlaskSecretKey:
+    Type: String
+    NoEcho: true
+    Description: 64 hex characters, made once by deploy.sh (DEP-06).
+    AllowedPattern: '^[0-9a-f]{64}$'
+  WorkerMinSize:
+    Type: Number
+    Default: 1
+    MinValue: 1
+  WorkerMaxSize:
+    Type: Number
+    Default: 6
 
 Resources:
-  # ---------- DEP-02 Launch template ----------
+  # ---------- DEP-02 Launch templates ----------
+  # DEP-04.1: the two user data scripts differ only in the ROLE line.
   WebLaunchTemplate:
     Type: AWS::EC2::LaunchTemplate
     Properties:
@@ -41,27 +61,99 @@ Resources:
           - ResourceType: volume
             Tags:
               - { Key: Project, Value: cloudtube }
-        # DEP-02.8: temporary. Replace the AL2023 default nginx.conf (its own
-        # default server would clash on port 80) with one that answers /healthz.
         UserData:
-          Fn::Base64: |
-            #!/bin/bash
-            set -euo pipefail
-            cat >/etc/nginx/nginx.conf <<'EOF'
-            user nginx;
-            worker_processes auto;
-            pid /run/nginx.pid;
-            events { worker_connections 1024; }
-            http {
-                server {
-                    listen 80 default_server;
-                    location = /healthz { return 200 "ok\n"; }
-                    location / { return 200 "cloudtube week 1, served by $hostname\n"; }
-                }
-            }
-            EOF
-            nginx -t
-            systemctl start nginx
+          Fn::Base64: !Sub
+            - |
+              #!/bin/bash
+              ROLE=web
+              set -euo pipefail
+              exec >>/var/log/cloudtube-boot.log 2>&1
+              RES=$([ "$ROLE" = web ] && echo WebAsg || echo WorkerAsg)
+              trap 'echo "user data FAILED at line $LINENO"; /opt/aws/bin/cfn-signal -e 1 --stack ${AWS::StackName} --resource $RES --region ${AWS::Region}' ERR
+              export ROLE CFN_STACK=${AWS::StackName}
+              export RAW_BUCKET=${RawBucket} HLS_BUCKET=${HlsBucket} VIDEOS_TABLE=${VideosTable}
+              export SPLIT_QUEUE_URL=${SplitQueueUrl} TRANSCODE_QUEUE_URL=${TranscodeQueueUrl}
+              export SPLIT_DLQ_URL=${SplitDlqUrl} TRANSCODE_DLQ_URL=${TranscodeDlqUrl}
+              export COGNITO_USER_POOL_ID=${UserPoolId} COGNITO_CLIENT_ID=${UserPoolClientId} COGNITO_DOMAIN=${CognitoDomain}
+              export APP_BASE_URL=${AppBaseUrl} FLASK_SECRET_KEY=${FlaskSecretKey}
+              echo "downloading ${ReleaseKey}"
+              aws s3 cp --region ${AWS::Region} s3://cloudtube-artifacts-${AWS::AccountId}/${ReleaseKey} /tmp/release.tar.gz
+              mkdir -p /opt/cloudtube
+              tar -xzf /tmp/release.tar.gz -C /opt/cloudtube
+              exec /opt/cloudtube/infra/boot.sh
+            - RawBucket: !ImportValue cloudtube-RawBucketName
+              HlsBucket: !ImportValue cloudtube-HlsBucketName
+              VideosTable: !ImportValue cloudtube-VideosTableName
+              SplitQueueUrl: !ImportValue cloudtube-SplitQueueUrl
+              TranscodeQueueUrl: !ImportValue cloudtube-TranscodeQueueUrl
+              SplitDlqUrl: !ImportValue cloudtube-SplitDlqUrl
+              TranscodeDlqUrl: !ImportValue cloudtube-TranscodeDlqUrl
+              UserPoolId: !ImportValue cloudtube-UserPoolId
+              UserPoolClientId: !ImportValue cloudtube-UserPoolClientId
+              CognitoDomain: !ImportValue cloudtube-CognitoDomain
+              AppBaseUrl: !ImportValue cloudtube-AppBaseUrl
+
+  WorkerLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: cloudtube-worker-lt
+      TagSpecifications:
+        - ResourceType: launch-template
+          Tags:
+            - { Key: Project, Value: cloudtube }
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: c5.large
+        KeyName: vockey
+        IamInstanceProfile: { Name: LabInstanceProfile }
+        SecurityGroupIds:
+          - !ImportValue cloudtube-WorkerSecurityGroupId
+        MetadataOptions:
+          HttpTokens: required
+          HttpEndpoint: enabled
+        # 30 GB, not 20: a 5 GB upload plus its chunks and outputs (C's P7).
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: { VolumeType: gp3, VolumeSize: 30, DeleteOnTermination: true }
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - { Key: Name, Value: cloudtube-worker }
+              - { Key: Project, Value: cloudtube }
+          - ResourceType: volume
+            Tags:
+              - { Key: Project, Value: cloudtube }
+        UserData:
+          Fn::Base64: !Sub
+            - |
+              #!/bin/bash
+              ROLE=worker
+              set -euo pipefail
+              exec >>/var/log/cloudtube-boot.log 2>&1
+              RES=$([ "$ROLE" = web ] && echo WebAsg || echo WorkerAsg)
+              trap 'echo "user data FAILED at line $LINENO"; /opt/aws/bin/cfn-signal -e 1 --stack ${AWS::StackName} --resource $RES --region ${AWS::Region}' ERR
+              export ROLE CFN_STACK=${AWS::StackName}
+              export RAW_BUCKET=${RawBucket} HLS_BUCKET=${HlsBucket} VIDEOS_TABLE=${VideosTable}
+              export SPLIT_QUEUE_URL=${SplitQueueUrl} TRANSCODE_QUEUE_URL=${TranscodeQueueUrl}
+              export SPLIT_DLQ_URL=${SplitDlqUrl} TRANSCODE_DLQ_URL=${TranscodeDlqUrl}
+              export COGNITO_USER_POOL_ID=${UserPoolId} COGNITO_CLIENT_ID=${UserPoolClientId} COGNITO_DOMAIN=${CognitoDomain}
+              export APP_BASE_URL=${AppBaseUrl} FLASK_SECRET_KEY=${FlaskSecretKey}
+              echo "downloading ${ReleaseKey}"
+              aws s3 cp --region ${AWS::Region} s3://cloudtube-artifacts-${AWS::AccountId}/${ReleaseKey} /tmp/release.tar.gz
+              mkdir -p /opt/cloudtube
+              tar -xzf /tmp/release.tar.gz -C /opt/cloudtube
+              exec /opt/cloudtube/infra/boot.sh
+            - RawBucket: !ImportValue cloudtube-RawBucketName
+              HlsBucket: !ImportValue cloudtube-HlsBucketName
+              VideosTable: !ImportValue cloudtube-VideosTableName
+              SplitQueueUrl: !ImportValue cloudtube-SplitQueueUrl
+              TranscodeQueueUrl: !ImportValue cloudtube-TranscodeQueueUrl
+              SplitDlqUrl: !ImportValue cloudtube-SplitDlqUrl
+              TranscodeDlqUrl: !ImportValue cloudtube-TranscodeDlqUrl
+              UserPoolId: !ImportValue cloudtube-UserPoolId
+              UserPoolClientId: !ImportValue cloudtube-UserPoolClientId
+              CognitoDomain: !ImportValue cloudtube-CognitoDomain
+              AppBaseUrl: !ImportValue cloudtube-AppBaseUrl
 
   # ---------- LB-02 Target group ----------
   WebTargetGroup:
@@ -84,7 +176,8 @@ Resources:
       Tags:
         - { Key: Project, Value: cloudtube }
 
-  # ---------- LB-03 HTTP listener ----------
+  # ---------- LB-03, LB-04 Listeners ----------
+  # LB-04.3: port 80 only redirects to HTTPS.
   HttpListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
     Properties:
@@ -92,14 +185,44 @@ Resources:
       Protocol: HTTP
       Port: 80
       DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: "443"
+            StatusCode: HTTP_301
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !ImportValue cloudtube-AlbArn
+      Protocol: HTTPS
+      Port: 443
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      DefaultActions:
         - Type: forward
           TargetGroupArn: !Ref WebTargetGroup
       Tags:
         - { Key: Project, Value: cloudtube }
 
-  # ---------- ASG-01 Web ASG ----------
+  # ---------- ASG-01, ASG-05 Web ASG ----------
+  # CreationPolicy waits for boot.sh's signal on the first deploy,
+  # UpdatePolicy on every later one (ASG-05). Each new machine must
+  # signal within 10 minutes, or the stack rolls back.
   WebAsg:
     Type: AWS::AutoScaling::AutoScalingGroup
+    CreationPolicy:
+      ResourceSignal: { Count: 2, Timeout: PT10M }
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: 2
+        MaxBatchSize: 1
+        WaitOnResourceSignals: true
+        PauseTime: PT10M
+        SuspendProcesses: [HealthCheck, ReplaceUnhealthy, AZRebalance, AlarmNotification]
     Properties:
       AutoScalingGroupName: cloudtube-web-asg
       LaunchTemplate:
@@ -110,7 +233,6 @@ Resources:
         - !ImportValue cloudtube-PrivateSubnetB
       MinSize: "2"
       MaxSize: "3"
-      DesiredCapacity: "2"
       TargetGroupARNs:
         - !Ref WebTargetGroup
       HealthCheckType: ELB
@@ -130,3 +252,71 @@ Resources:
           PredefinedMetricType: ASGAverageCPUUtilization
         TargetValue: 50
 
+  # ---------- ASG-03, ASG-05 Worker ASG ----------
+  WorkerAsg:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    CreationPolicy:
+      ResourceSignal: { Count: !Ref WorkerMinSize, Timeout: PT10M }
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: !Ref WorkerMinSize
+        MaxBatchSize: 1
+        WaitOnResourceSignals: true
+        PauseTime: PT10M
+        SuspendProcesses: [HealthCheck, ReplaceUnhealthy, AZRebalance, AlarmNotification]
+    Properties:
+      AutoScalingGroupName: cloudtube-worker-asg
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WorkerLaunchTemplate
+        Version: !GetAtt WorkerLaunchTemplate.LatestVersionNumber
+      VPCZoneIdentifier:
+        - !ImportValue cloudtube-PrivateSubnetA
+        - !ImportValue cloudtube-PrivateSubnetB
+      MinSize: !Ref WorkerMinSize
+      MaxSize: !Ref WorkerMaxSize
+      HealthCheckType: EC2
+      # ASG-03.5: without this there is no GroupInServiceInstances metric.
+      MetricsCollection:
+        - Granularity: 1Minute
+          Metrics: [GroupInServiceInstances]
+      Tags:
+        - { Key: Project, Value: cloudtube, PropagateAtLaunch: false }
+
+  # ---------- ASG-04 Worker scaling ----------
+  # Keep about 2 waiting chunks per Worker. IF avoids dividing by zero
+  # while no Worker is in service (C's design.md 5.3).
+  WorkerBacklogPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: cloudtube-worker-backlog
+      AutoScalingGroupName: !Ref WorkerAsg
+      PolicyType: TargetTrackingScaling
+      EstimatedInstanceWarmup: 90
+      TargetTrackingConfiguration:
+        TargetValue: 2
+        CustomizedMetricSpecification:
+          Metrics:
+            - Id: transcode
+              ReturnData: false
+              MetricStat:
+                Stat: Average
+                Metric:
+                  Namespace: AWS/SQS
+                  MetricName: ApproximateNumberOfMessagesVisible
+                  Dimensions:
+                    - Name: QueueName
+                      Value: !ImportValue cloudtube-TranscodeQueueName
+            - Id: workers
+              ReturnData: false
+              MetricStat:
+                Stat: Average
+                Metric:
+                  Namespace: AWS/AutoScaling
+                  MetricName: GroupInServiceInstances
+                  Dimensions:
+                    - Name: AutoScalingGroupName
+                      Value: !Ref WorkerAsg
+            - Id: backlog_per_worker
+              Label: Transcode backlog per Worker
+              Expression: IF(workers > 0, transcode / workers, transcode)
+              ReturnData: true
