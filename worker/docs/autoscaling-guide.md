@@ -163,7 +163,9 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 在 CloudShell：
 
 1. 拿到腳本（ZIP 傳到 S3 的 `code/` 了的話直接取，或在 CloudShell 右上 **Actions → Upload file** 上傳 `worker/dev/load-test.sh`）。
-2. 一次送 6 支影片（3:18 的 test2.mp4 每支切 7 段，共 42 段）：
+2. 一次送 6 支影片（段數 = 片長 ÷ 30 秒，無條件進位；12/13 實測用的影片每支 4 段，共 24 段）：
+
+   > 擴展要約 5 分鐘才觸發（見下表），這段時間 1 台能先做掉約 10 段。想讓擴展的效果明顯（報告、demo），總段數最好 60 段以上：用更長的影片，或加大 `COUNT`。
 
    ```bash
    COUNT=6 SRC=incoming/test2.mp4 bash load-test.sh
@@ -179,11 +181,15 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 
 | 約幾分鐘 | 儀表板 | ASG / EC2 |
 |---|---|---|
-| 0～1 | split 排隊數 6 → 0；transcode 排隊數衝到約 40；BacklogPerWorker ≈ 40，遠高於目標線 2 | 1 台 |
-| 3～5 | 擴展警報（`TargetTracking-...-AlarmHigh`）觸發 | Desired 變 6（40 ÷ 2 = 20，被上限 6 截住），Activity 出現 Launching |
-| 5～7 | 新機器開機約 1～2 分鐘後開始接工作，`ChunksCompleted` 每分鐘從約 1 升到 6 | 6 台 InService |
-| 約 10～12 | transcode 排隊數降到 0、處理中也降到 0；`VideosReady` 共 6 | |
-| 之後 15～20 | 縮減警報（`AlarmLow`）觸發 | 逐步縮回 1 台 |
+12/13 實測的時間（6 支 × 4 段，每段約 27 秒）列在括號裡：
+
+| 約幾分鐘 | 儀表板 | ASG / EC2 |
+|---|---|---|
+| 0～1 | split 排隊數 6 → 0；transcode 排隊數衝高；BacklogPerWorker 遠高於目標線 2 | 1 台 |
+| 約 5（5:02） | 擴展警報（`TargetTracking-...-AlarmHigh`）觸發 | Desired 變 6（排隊數 ÷ 2 超過上限，被截在 6），Activity 出現 Launching |
+| 約 5.5（5:32） | 新機器開機約 20 秒就開始接工作，`ChunksCompleted` 每分鐘明顯變多 | 6 台 InService |
+| 約 7（7:02） | transcode 排隊數、處理中都降到 0；`VideosReady` 共 6 | |
+| 佇列清空後約 15（22:03） | 縮減警報（`AlarmLow`）觸發 | 一次少 1 台，逐步縮回 1 台 |
 
 要截圖的畫面：
 - 儀表板第一列兩張圖（排隊數 vs 台數、BacklogPerWorker）。
@@ -193,8 +199,8 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 ### 記錄這些數字（交給 A、寫報告）
 
 - 從送出影片到 Desired 變大花了幾分鐘？到新機器開始接工作又花幾分鐘？（看 ASG Activity 和新機器 `sudo journalctl -u cloudtube-worker -b --no-pager | head -20` 的時間；一定要加 `-b`）
-- `ChunkTranscodeSeconds` 平均與 p95（之前實測 30 秒段約 53 秒）。
-- 6 支影片全部 READY 的時間，和 1 台時（約 6 分鐘 × 6 支 ≈ 36 分鐘）比較。
+- `ChunkTranscodeSeconds` 平均與 p95（30 秒段：3 種畫質約 53 秒；原片只有 720p、只轉 2 種畫質時約 27 秒）。
+- 6 支影片全部 READY 的時間，和 1 台時（總段數 × 每段秒數）比較。
 - 縮減有沒有關掉正在轉檔的機器（應該沒有：任何影片都不該出現 `ChunkTranscodeSeconds` 異常長或重做）。
 
 ## 6. 測警報（可選）

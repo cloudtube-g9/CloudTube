@@ -16,7 +16,23 @@
 
 其他建議：
 
-- **`EstimatedInstanceWarmup`：180 秒**。正式機器開機時 boot.sh 還要抓 release、`uv sync`、寫 env 檔（DEP-04）才啟動 Worker，比 C 的 dev AMI（已預裝，用 120 秒）慢。C 實測新機器從 Launching 到開始接工作的時間後會補上實際值。
+- **`EstimatedInstanceWarmup`：180 秒**。正式機器開機時 boot.sh 還要抓 release、`uv sync`、寫 env 檔（DEP-04）才啟動 Worker，比 C 的 dev AMI（程式已預裝）慢。dev AMI 實測從 Launching 到接工作只要 18 秒（見下表）；A 的 boot.sh 完成後請量一次「Launching → `Worker 開始`」，實際值加 1 分鐘當暖機時間即可。
+
+**12/13 C 在 dev Lab 的實測**（`autoscale-dev.yaml`，c5.large，目標值 2、上限 6，`CHUNK_SECONDS=30`；6 支影片同時送出，每支 4 段、原片 720p 只轉 360p/720p 兩種畫質）：
+
+| 時間（UTC） | 事件 | 距送出 |
+|---|---|---|
+| 12:49:35 | `load-test.sh` 送出 6 支影片 | 0 |
+| 12:54:37 | `AlarmHigh` 觸發，Desired 1 → 6（排隊數 ÷ 2 超過上限，直接開到 6） | 5:02 |
+| 12:54:49 | 5 台新機器 Launching | 5:14 |
+| 12:55:06 | 新機器 `Worker 開始`（開機到程式啟動 17 秒） | 5:31 |
+| 12:55:07 | 新機器領到第一段 | 5:32 |
+| 約 12:56:40 | 6 支全部 READY（端到端最長約 397 秒） | 約 7:05 |
+| 13:11:38 | `AlarmLow` 觸發，Desired 6 → 5，之後一次縮 1 台 | 22:03（佇列清空後約 15 分鐘） |
+
+- 每段轉檔時間（儀表板）：平均 26.7 秒、p95 28.2 秒（兩種畫質）；三種畫質時約 53 秒（第 1 週實測）。
+- **擴展反應約 5 分鐘**，主要是 SQS 指標每分鐘一筆、目標追蹤要連續多筆超標才觸發；機器本身開機很快。ASG-04.5「10 分鐘內增加」可通過，ASG-04.6「20 分鐘內縮回」要看縮減的步數：從 6 台一次縮 1 台，第一次縮減在清空後約 15 分鐘，**可能超過 20 分鐘才回到 1 台**，請 A 驗收時記下實際值，必要時放寬為 30 分鐘。
+- 這次總共 24 段，1 台在擴展觸發前已做掉約 10 段，所以 6 台只再用約 1.5 分鐘就做完。**工作量小時擴展幫助有限，排隊越長效果越明顯**；60 分鐘影片 30 段（每段 206 秒）時，1 台要約 103 分鐘，6 台約 5 分鐘反應 + 18 分鐘。
 - **ASG-04.5 驗收不要用假訊息**。Worker 收到 DynamoDB 沒有項目的分段任務會直接略過並刪除訊息（contract-proposals P5），20 則假訊息幾秒內就被 1 台吃完，看不到擴展。請改用 [`../dev/load-test.sh`](../dev/load-test.sh) 送真影片（`PREFIX=cloudtube COUNT=6 bash load-test.sh`，6 支 3 分鐘影片在 `CHUNK_SECONDS=120` 下約 12 段，30 秒時約 42 段）。
 
 ## 2. 縮減保護需要的權限
@@ -24,7 +40,7 @@
 Worker 領到任務時呼叫 `autoscaling:SetInstanceProtection`（`ProtectedFromScaleIn=True`），做完改回 `False`，ASG 縮減時就不會關掉正在轉檔的機器。另外開機時會呼叫 `autoscaling:DescribeAutoScalingInstances`，並用 IMDSv2 取得 instance ID（DEP-02 已要求 IMDSv2，相容）。
 
 - `LabInstanceProfile` 沒有這些權限時，Worker 會記一行 log 後自動停用縮減保護，其他功能照常（只是縮減時偶爾會有一段要等可見逾時後由別台重做）。
-- C 會在 dev Lab 實測 LabRole 有沒有這個權限，結果補在這裡。
+- **12/13 實測：LabRole 有這兩個權限**。ASG 機器的 log 出現 `縮減保護啟用：cloudtube-dev-worker-asg / i-...`（`DescribeAutoScalingInstances` 成功），之後每次領任務都沒有出現「沒有 SetInstanceProtection 權限」的警告（`SetInstanceProtection` 成功）。縮減時被關掉的機器（13:11:49 的 `i-0df67f76eacdb1c04`）是閒置的。
 - 不想要這個功能：env 檔加 `ENABLE_SCALE_IN_PROTECTION=0`。
 
 ## 3. 暫存空間：請在 env 檔加 `TMP_ROOT=/var/tmp/cloudtube`
