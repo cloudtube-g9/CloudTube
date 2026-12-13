@@ -35,6 +35,11 @@ Parameters:
     Type: Number
     Default: 2
     Description: Target backlog (visible transcode messages) per InService Worker (SPEC ASG-04.4).
+  RootVolumeGb:
+    Type: Number
+    Default: 30
+    MinValue: 8
+    Description: Root disk size. Must be at least the AMI snapshot size (the dev EC2's root disk, 30 GB by default). A's base AMI uses 20 GB (SPEC DEP-02.6).
   WarmupSeconds:
     Type: Number
     Default: 120
@@ -54,7 +59,7 @@ Resources:
         MetadataOptions: { HttpTokens: required, HttpEndpoint: enabled }
         BlockDeviceMappings:
           - DeviceName: /dev/xvda
-            Ebs: { VolumeType: gp3, VolumeSize: 20, DeleteOnTermination: true }
+            Ebs: { VolumeType: gp3, VolumeSize: !Ref RootVolumeGb, DeleteOnTermination: true }
         TagSpecifications:
           - ResourceType: instance
             Tags:

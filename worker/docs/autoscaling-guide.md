@@ -102,6 +102,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
    - `AmiId`：第 2 步的 AMI ID
    - `SubnetIds`：勾兩個子網路
    - `SecurityGroupId`：dev EC2 的安全群組
+   - `RootVolumeGb`：dev EC2 根磁碟的大小（EC2 → 那台 → Storage 分頁，預設 30）。不能比 AMI 的快照小
    - 其他維持預設（`MaxSize` 6、`TargetValue` 2、`WarmupSeconds` 120）
 4. Next → Next → **Submit**，等 `CREATE_COMPLETE`（約 2 分鐘）。
 
@@ -175,6 +176,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 |---|---|
 | ASG 一直 1 台，BacklogPerWorker 圖沒有線 | 指標要 1～2 分鐘才出現；還是沒有的話確認 ASG 的 **Monitoring** 分頁有開 group metrics（範本已設 `MetricsCollection`） |
 | 新機器 `journalctl` 看到 `Permission denied` 讀 Python | 做 AMI 前沒照第 1 步第 2 點用 `/opt/uv/python` 重建 `.venv` |
+| ASG 建立失敗：`Volume of size 20GB is smaller than snapshot ..., expect size >= 30GB` | `RootVolumeGb` 比 AMI 快照小；刪掉失敗的 stack，用新版範本並把 `RootVolumeGb` 設成錯誤訊息要求的大小 |
 | log 出現 `Permission denied: '/var/tmp/cloudtube/...'` 或 `暫存資料夾 ... 無法寫入` | 資料夾是別的使用者建的，照第 1 步第 4 點重建後 `sudo systemctl restart cloudtube-worker` |
 | 新機器 log 說暫存空間不足 | `/etc/cloudtube.env` 沒有 `TMP_ROOT=/var/tmp/cloudtube`，用的還是記憶體裡的 `/tmp` |
 | 很久都沒擴展 | 佇列閒置超過 6 小時後 SQS 指標會延遲；先送 1 支影片暖身，10 分鐘後再做負載測試 |
