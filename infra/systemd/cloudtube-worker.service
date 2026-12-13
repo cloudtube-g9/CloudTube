@@ -1,0 +1,24 @@
+# The transcode worker (SPEC DEP-05, contracts.md section 7). boot.sh copies
+# this file into /etc/systemd/system/ on Worker machines. Based on C's
+# worker/deploy/cloudtube-worker.service, which this replaces.
+[Unit]
+Description=CloudTube transcode worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cloudtube
+Group=cloudtube
+EnvironmentFile=/etc/cloudtube.env
+WorkingDirectory=/opt/cloudtube
+# -u: print logs straight away instead of buffering them.
+ExecStart=/opt/cloudtube/.venv/bin/python -u -m worker
+Restart=always
+RestartSec=5
+# On stop, give the current task time to finish. If it cannot, its message
+# reappears after the visibility timeout and another worker redoes it.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target
