@@ -31,13 +31,13 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 1. 把 uv 放到共用位置、建立 `cloudtube` 使用者：
 
    ```bash
-   sudo install -m 755 "$(command -v uv)" /usr/local/bin/uv && (id cloudtube || sudo useradd --system --no-create-home --shell /sbin/nologin cloudtube)
+   [ "$(command -v uv)" = /usr/local/bin/uv ] || sudo install -m 755 "$(command -v uv)" /usr/local/bin/uv; id cloudtube || sudo useradd --system --no-create-home --shell /sbin/nologin cloudtube
    ```
 
 2. 用共用位置的 Python 重建虛擬環境：
 
    ```bash
-   sudo mkdir -p /opt/uv && sudo chown ec2-user /opt/uv && cd /opt/cloudtube && rm -rf .venv && UV_PYTHON_INSTALL_DIR=/opt/uv/python uv sync --frozen --no-default-groups --group worker
+   sudo mkdir -p /opt/uv && sudo chown -R "$(whoami)" /opt/uv /opt/cloudtube && cd /opt/cloudtube && rm -rf .venv && UV_PYTHON_INSTALL_DIR=/opt/uv/python uv sync --frozen --no-default-groups --group worker
    ```
 
 3. 確認 `cloudtube` 使用者跑得起來（印出 `ok`）：
