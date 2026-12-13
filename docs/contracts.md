@@ -32,7 +32,7 @@
 | 2 | 瀏覽器 | 直接 PUT 檔案到 S3 `uploads/{video_id}/source` | |
 | 3 | S3 | 上傳完成，事件送到 `cloudtube-split` | |
 | 4 | Worker | 收到事件，開始處理 | `SPLITTING` |
-| 5 | Worker | 讀片長、產生縮圖、切段並上傳，寫入 `total_chunks`，每段送一則訊息到 `cloudtube-transcode` | `TRANSCODING` |
+| 5 | Worker | 讀片長、產生縮圖、整部轉出聲音音軌、切段（只切影像）並上傳，寫入 `total_chunks`，每段送一則訊息到 `cloudtube-transcode` | `TRANSCODING` |
 | 6 | Worker | 轉完一段，上傳結果，把段號加進 `done_chunks` | |
 | 7 | Worker | `done_chunks` 的數量等於 `total_chunks` 時，產生各畫質的 `index.m3u8` 與 `master.m3u8` | `READY` |
 
@@ -50,11 +50,14 @@
 | 同上 | `videos/{video_id}/{rendition}/index.m3u8` | Worker | nginx 快取 |
 | 同上 | `videos/{video_id}/{rendition}/c{idx:04d}.m3u8` | Worker | Worker（串清單） |
 | 同上 | `videos/{video_id}/{rendition}/c{idx:04d}_{n:03d}.ts` | Worker | nginx 快取 |
+| 同上 | `videos/{video_id}/audio/index.m3u8` | Worker | nginx 快取 |
+| 同上 | `videos/{video_id}/audio/a_{n:04d}.ts` | Worker | nginx 快取 |
 | 同上 | `videos/{video_id}/thumb.jpg` | Worker | nginx 快取 |
 | `cloudtube-artifacts-{account_id}` | `templates/`、`releases/` | 組員 A 的部署腳本 | CloudFormation、EC2 |
 
 - raw bucket：上傳後 7 天由生命週期規則刪除。CORS 允許任何來源的 `PUT`（網址本身有簽章，來源網域部署前不知道）。單檔上限 5 GB。
 - hls bucket：不公開。bucket policy 只允許經由 VPC 的 S3 Gateway Endpoint（`aws:SourceVpce`）讀取，也就是只有 VPC 內的 nginx 快取讀得到。存放類別用 Intelligent-Tiering。
+- `{rendition}` 只有實際產生的畫質（見第 6 節）。沒有聲音的影片沒有 `audio/`。
 - 上傳時要設 Content-Type：`.m3u8` 為 `application/vnd.apple.mpegurl`，`.ts` 為 `video/mp2t`，`.jpg` 為 `image/jpeg`。
 - 刪除影片時，Web 刪除 `uploads/{video_id}/`、`chunks/{video_id}/`、`videos/{video_id}/` 三個前綴，再刪 DynamoDB 項目。
 
@@ -77,6 +80,19 @@ Partition key 為 `video_id`（S），沒有 sort key 和 GSI。影片列表用 
 | `error` | S | Worker | 只在 `FAILED` 時有值 |
 
 轉檔進度為 `len(done_chunks) / total_chunks`。
+
+下列欄位由 Worker 寫入、只給 Worker 自己用，Web 不需要讀，也不要依賴：
+
+| 欄位 | 型別 | 說明 |
+|---|---|---|
+| `renditions` | L | 實際產生的畫質，例如 `["360p","720p"]` |
+| `resolutions` | M | 每種畫質的輸出解析度 |
+| `width`、`height` | N | 原片轉正後的解析度 |
+| `has_audio` | BOOL | |
+| `thumbnail_key`、`hls_master_key` | S | 縮圖、主播放清單的 S3 key（路徑照第 3 節） |
+| `split_at`、`ready_at`、`failed_at` | S | 各階段時間，和 `created_at` 一起算端到端轉檔時間 |
+
+Worker 只更新、不建立項目：所有寫入都帶 `attribute_exists(video_id)` 條件，項目不存在（Web 沒建或已刪除）就略過。手動測試時要先建 `UPLOADING` 項目再上傳。
 
 ## 5. SQS（草案）
 
@@ -106,17 +122,19 @@ Worker 處理任何訊息前先查 DynamoDB，影片已被刪除就直接刪掉�
 
 ## 6. HLS 輸出格式（草案）
 
-| rendition | 解析度 | 影像位元率 | 聲音位元率 |
-|---|---|---|---|
-| `360p` | 640×360 | 800 kbps | 96 kbps |
-| `720p` | 1280×720 | 2800 kbps | 128 kbps |
-| `1080p` | 1920×1080 | 5000 kbps | 192 kbps |
+| rendition | 短邊 | 影像位元率 |
+|---|---|---|
+| `360p` | 360 | 800 kbps |
+| `720p` | 720 | 2800 kbps |
+| `1080p` | 1080 | 5000 kbps |
 
-- 影像 H.264，聲音 AAC。每個 `.ts` 6 秒，三種畫質的關鍵影格對齊。
-- 切段約 120 秒一段（`CHUNK_SECONDS`），用 `-c copy` 切，實際長度會因關鍵影格位置而略有不同。
-- `index.m3u8` 依段號串接各段的 `c{idx}.m3u8`，段與段之間加 `#EXT-X-DISCONTINUITY`，結尾有 `#EXT-X-ENDLIST`。
-- `master.m3u8` 依序列出 360p、720p、1080p，每項帶 `BANDWIDTH` 與 `RESOLUTION`。播放器的畫質選單依這三個名稱顯示。
-- 原片低於 1080p 時是否仍產生 1080p，第 2 週再決定。
+- 影像 H.264。每個 `.ts` 約 6 秒，各畫質的關鍵影格對齊。
+- 聲音是**獨立音軌**：切割時整部一次轉成 AAC 128 kbps、48 kHz 立體聲 HLS（`audio/`），各畫質共用，不跟著分段。
+- 以**短邊**判斷畫質：原片短邊低於某畫質就不產生該畫質（不放大），至少產生 `360p`。直拍影片（例如 1080×1920）視為 1080p，`RESOLUTION` 是轉正後的寬×高（例如 `1080x1920`）。
+- 切段約 120 秒一段（`CHUNK_SECONDS`），只切影像、用 `-c copy` 並保留原始時間戳，實際長度會因關鍵影格位置而略有不同。
+- `index.m3u8` 依段號串接各段的 `c{idx:04d}.m3u8`，段與段之間**不加** `#EXT-X-DISCONTINUITY`（時間戳本來就連續；獨立音軌不分段，也不能加），結尾有 `#EXT-X-ENDLIST`。
+- `master.m3u8`：有聲音時用 `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud"` 宣告音軌，每個 `#EXT-X-STREAM-INF` 帶 `AUDIO="aud"`，`#EXT-X-VERSION:4`。依序列出**實際產生的**畫質，每項帶 `BANDWIDTH`（含聲音）與 `RESOLUTION`。
+- 播放器的畫質選單依 `master.m3u8` 的內容動態產生（hls.js 的 `hls.levels`），不要寫死三個。
 
 ## 7. CloudFormation 輸出與環境變數（草案）
 
@@ -136,6 +154,7 @@ Worker 處理任何訊息前先查 DynamoDB，影片已被刪除就直接刪掉�
 | `AppBaseUrl` | `APP_BASE_URL` | ✓ | |
 | | `FLASK_SECRET_KEY` | ✓ | |
 | | `CHUNK_SECONDS`（預設 120） | | ✓ |
+| | `TMP_ROOT`（`/var/tmp/cloudtube`） | | ✓ |
 | | `AUTH_DISABLED`（僅本機設為 1） | ✓ | |
 
 `APP_BASE_URL` 是使用者連進來的網址（ALB 網域），Cognito 登入完成後導回這裡。值為 `https://{ALB 網域}`。Cognito 規定 callback 網址必須用 HTTPS，只有 `localhost`、`127.0.0.1`、`[::1]` 可以用 http，而且僅限測試。ALB 沒有正式網域，因此掛自簽憑證，瀏覽器第一次連線會顯示憑證警告。本機開發用 `http://localhost:8000` 不受影響。
@@ -150,7 +169,7 @@ Worker 處理任何訊息前先查 DynamoDB，影片已被刪除就直接刪掉�
 - EC2 上程式碼放在 `/opt/cloudtube`，以 systemd 服務 `cloudtube-web`、`cloudtube-worker` 啟動。
 - Web 在 `web/app.py` 提供 Flask 物件 `app`，由 gunicorn 以 `web.app:app` 啟動。
 - Worker 在 `worker/__main__.py` 提供進入點，以 `python -m worker` 啟動。
-- 兩個服務以系統使用者 `cloudtube` 執行，不用 root。程式不能寫入 `/opt/cloudtube`，轉檔等暫存檔寫到 `/tmp`。
+- 兩個服務以系統使用者 `cloudtube` 執行，不用 root。程式不能寫入 `/opt/cloudtube`，轉檔等暫存檔寫到 `/var/tmp`（Worker 的 `TMP_ROOT` 設為 `/var/tmp/cloudtube`，目錄擁有者為 `cloudtube`）。Amazon Linux 2023 的 `/tmp` 是記憶體（tmpfs，c5.large 約 1.9 GB），放不下大影片的原始檔加分段（約原始檔的 2 倍）。
 
 ## 8. Web API（草案）
 
