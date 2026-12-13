@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 960" width="1200" height="960" font-family="PingFang TC, Noto Sans TC, Microsoft JhengHei, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/>
+    </marker>
+  </defs>
+  <style>
+    .box{fill:#fff;stroke:#c9c9c9;stroke-width:1.5}
+    .dash{fill:none;stroke:#c9c9c9;stroke-width:1.5;stroke-dasharray:7 5}
+    .pub{fill:#efefef;stroke:none}
+    .web{fill:#e8f0fb;stroke:#3f72c4;stroke-width:2.5}
+    .wk{fill:#fbece6;stroke:#d0643a;stroke-width:2.5}
+    .line{fill:none;stroke:#9a9a9a;stroke-width:1.5;marker-end:url(#arrow)}
+    .dline{fill:none;stroke:#9a9a9a;stroke-width:1.5;stroke-dasharray:6 4;marker-end:url(#arrow)}
+    .t{font-size:17px;font-weight:600;fill:#222;text-anchor:middle}
+    .s{font-size:14px;fill:#555;text-anchor:middle}
+    .g{font-size:16px;font-weight:600;fill:#333}
+    .l{font-size:14px;fill:#666}
+    .k{font-size:12px;fill:#8a8a8a}
+  </style>
+
+  <!-- people -->
+  <rect class="dash" x="40" y="20" width="220" height="50" rx="10"/>
+  <text class="t" x="150" y="51">管理員（組員）</text>
+  <rect class="box" x="330" y="20" width="220" height="50" rx="10"/>
+  <text class="t" x="440" y="51">使用者</text>
+
+  <!-- VPC -->
+  <rect class="box" x="30" y="110" width="760" height="620" rx="14"/>
+  <text class="g" x="50" y="140">VPC 10.0.0.0/16 · us-east-1</text>
+  <text class="k" x="770" y="140" text-anchor="end">cloudtube-network</text>
+
+  <!-- AZ-a -->
+  <rect class="dash" x="50" y="155" width="350" height="490" rx="10"/>
+  <text class="g" x="66" y="182">AZ-a</text>
+  <rect class="pub" x="65" y="195" width="320" height="165" rx="8"/>
+  <text class="l" x="80" y="218">公有子網路</text>
+  <rect class="dash" x="65" y="375" width="320" height="255" rx="8"/>
+  <text class="l" x="225" y="400" text-anchor="middle">私有子網路</text>
+
+  <!-- AZ-b -->
+  <rect class="dash" x="420" y="155" width="350" height="490" rx="10"/>
+  <text class="g" x="436" y="182">AZ-b</text>
+  <rect class="pub" x="435" y="195" width="320" height="165" rx="8"/>
+  <text class="l" x="450" y="218">公有子網路</text>
+  <rect class="dash" x="435" y="375" width="320" height="255" rx="8"/>
+  <text class="l" x="595" y="400" text-anchor="middle">私有子網路</text>
+
+  <!-- ALB across both AZs -->
+  <rect class="box" x="85" y="230" width="650" height="52" rx="10"/>
+  <text class="t" x="410" y="252">ALB（Application Load Balancer）</text>
+  <text class="s" x="410" y="273">:80 → 301 轉 HTTPS · :443 TLS 終止（ACM 自簽憑證）</text>
+
+  <rect class="box" x="85" y="296" width="120" height="48" rx="8"/>
+  <text class="t" x="145" y="326">Bastion</text>
+  <rect class="box" x="220" y="296" width="120" height="48" rx="8"/>
+  <text class="t" x="280" y="326">NAT GW</text>
+  <rect class="box" x="455" y="296" width="120" height="48" rx="8"/>
+  <text class="t" x="515" y="326">NAT GW</text>
+
+  <!-- Web and Worker, AZ-a -->
+  <rect class="web" x="85" y="420" width="280" height="80" rx="10"/>
+  <text class="t" x="225" y="446">Web（EC2 t3.small）</text>
+  <text class="s" x="225" y="468">nginx :80（HLS 快取）→ gunicorn</text>
+  <text class="s" x="225" y="488">Web ASG</text>
+  <rect class="wk" x="85" y="520" width="280" height="80" rx="10"/>
+  <text class="t" x="225" y="546">轉檔 Worker（EC2 c5.large）</text>
+  <text class="s" x="225" y="568">ffmpeg 切段、轉檔</text>
+  <text class="s" x="225" y="588">Worker ASG</text>
+
+  <!-- Web and Worker, AZ-b -->
+  <rect class="web" x="455" y="420" width="280" height="80" rx="10"/>
+  <text class="t" x="595" y="446">Web（EC2 t3.small）</text>
+  <text class="s" x="595" y="468">nginx :80（HLS 快取）→ gunicorn</text>
+  <text class="s" x="595" y="488">Web ASG</text>
+  <rect class="wk" x="455" y="520" width="280" height="80" rx="10"/>
+  <text class="t" x="595" y="546">轉檔 Worker（EC2 c5.large）</text>
+  <text class="s" x="595" y="568">ffmpeg 切段、轉檔</text>
+  <text class="s" x="595" y="588">Worker ASG</text>
+  <text class="k" x="750" y="622" text-anchor="end">cloudtube-compute</text>
+
+  <!-- Gateway endpoint -->
+  <rect class="box" x="420" y="660" width="350" height="52" rx="10"/>
+  <text class="t" x="595" y="683">Gateway Endpoint</text>
+  <text class="s" x="595" y="703">S3、DynamoDB 走 AWS 內網，不經 NAT</text>
+
+  <!-- identity -->
+  <rect class="dash" x="830" y="110" width="340" height="110" rx="10"/>
+  <text class="g" x="848" y="138">身分驗證</text>
+  <rect class="box" x="850" y="150" width="300" height="52" rx="10"/>
+  <text class="t" x="1000" y="182">Cognito · Hosted UI 登入</text>
+
+  <!-- storage -->
+  <rect class="dash" x="830" y="250" width="340" height="480" rx="10"/>
+  <text class="g" x="848" y="278">儲存與資料</text>
+  <text class="k" x="1150" y="278" text-anchor="end">cloudtube-data</text>
+  <rect class="box" x="850" y="292" width="300" height="70" rx="10"/>
+  <text class="t" x="1000" y="320">DynamoDB</text>
+  <text class="s" x="1000" y="343">影片資料、完成計數</text>
+  <rect class="box" x="850" y="376" width="300" height="70" rx="10"/>
+  <text class="t" x="1000" y="404">S3 raw</text>
+  <text class="s" x="1000" y="427">原始影片（使用者直接上傳）</text>
+  <rect class="box" x="850" y="460" width="300" height="70" rx="10"/>
+  <text class="t" x="1000" y="488">S3 hls</text>
+  <text class="s" x="1000" y="511">HLS 輸出，只允許經 Endpoint 讀取</text>
+  <rect class="box" x="850" y="544" width="300" height="70" rx="10"/>
+  <text class="t" x="1000" y="572">SQS split</text>
+  <text class="s" x="1000" y="595">上傳事件 → 整部影片 · DLQ</text>
+  <rect class="box" x="850" y="628" width="300" height="70" rx="10"/>
+  <text class="t" x="1000" y="656">SQS transcode</text>
+  <text class="s" x="1000" y="679">每段一則 · DLQ</text>
+
+  <!-- CloudWatch -->
+  <rect class="box" x="30" y="770" width="1140" height="64" rx="10" style="fill:#f2f2f2"/>
+  <text class="t" x="600" y="796">CloudWatch · Target tracking</text>
+  <text class="s" x="600" y="819">Web 看平均 CPU（目標 50%，2–3 台）· Worker 看 transcode 排隊數 ÷ 台數（目標 2，1–6 台）</text>
+
+  <!-- outside stacks -->
+  <rect class="dash" x="30" y="860" width="1140" height="84" rx="10"/>
+  <text class="g" x="48" y="888">Stack 以外（腳本建立）</text>
+  <rect class="box" x="290" y="874" width="270" height="56" rx="10"/>
+  <text class="t" x="425" y="898">S3 artifacts</text>
+  <text class="s" x="425" y="918">releases/&lt;commit&gt;.tar.gz，開機下載</text>
+  <rect class="box" x="580" y="874" width="270" height="56" rx="10"/>
+  <text class="t" x="715" y="898">AMI cloudtube-base-*</text>
+  <text class="s" x="715" y="918">預裝 nginx、ffmpeg、Python</text>
+  <rect class="box" x="870" y="874" width="270" height="56" rx="10"/>
+  <text class="t" x="1005" y="898">ACM</text>
+  <text class="s" x="1005" y="918">ALB 用的自簽憑證</text>
+
+  <!-- arrows -->
+  <path class="line" d="M440,70 V90 H410 V228"/>
+  <text class="l" x="452" y="88">HTTPS：網站操作、看影片</text>
+  <path class="dline" d="M150,70 V90 H40 V320 H83"/>
+  <text class="l" x="160" y="92">SSH（限組員 IP）</text>
+  <path class="line" d="M355,282 V418"/>
+  <path class="line" d="M725,282 V418"/>
+  <path class="line" d="M550,36 H1000 V148"/>
+  <text class="l" x="760" y="28">登入</text>
+  <path class="line" d="M550,56 H1185 V411 H1152"/>
+  <text class="l" x="760" y="76">上傳（presigned URL）</text>
+  <path class="line" d="M735,460 H848"/>
+  <path class="line" d="M735,560 H848"/>
+  <path class="line" d="M1000,730 V768"/>
+  <text class="l" x="1010" y="754">排隊數</text>
+  <path class="line" d="M225,768 V602"/>
+  <text class="l" x="235" y="752">自動增減台數</text>
+</svg>
