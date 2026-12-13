@@ -6,7 +6,7 @@
 #   cd /opt/cloudtube && uv sync --frozen --no-default-groups --group worker
 # 安裝服務：sudo cp /opt/cloudtube/worker/deploy/cloudtube-worker.service /etc/systemd/system/
 #           sudo systemctl daemon-reload && sudo systemctl enable --now cloudtube-worker
-# 看 log：journalctl -u cloudtube-worker -f
+# 看 log：sudo journalctl -u cloudtube-worker -f
 [Unit]
 Description=CloudTube transcode worker
 After=network-online.target

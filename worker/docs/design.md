@@ -390,6 +390,8 @@ BacklogPerWorker = transcode 佇列可見訊息數 ÷ InService Worker 台數
 
 ### 5.3 CloudFormation：目標追蹤 + 指標運算
 
+> 12/13 更新：正式版由 A 依 SPEC ASG-04 寫進 `compute.yaml`（指標運算為 `m1 / m2`）；C 的可部署版本在 [`../dev/autoscale-dev.yaml`](../dev/autoscale-dev.yaml)，實測步驟見 [`autoscaling-guide.md`](autoscaling-guide.md)，交接見 [`infra-handoff.md`](infra-handoff.md)。下面是第 1 週的草稿。
+
 ```yaml
 WorkerASG:
   Type: AWS::AutoScaling::AutoScalingGroup
@@ -465,7 +467,7 @@ WorkerScaling:
 
 用 `put_metric_data`，指標累積在記憶體，每 30 秒批次送一次，省 API 呼叫。
 
-### 6.2 儀表板 `CloudTube-Transcode`（放進 CloudFormation，部署完就有）
+### 6.2 儀表板 `cloudtube-transcode`（[`../deploy/monitoring.yaml`](../deploy/monitoring.yaml)，部署完就有）
 
 | 列 | 圖表 | 資料 |
 |---|---|---|
@@ -483,10 +485,10 @@ WorkerScaling:
 
 | 警報 | 條件 | 用途 |
 |---|---|---|
-| `DLQNotEmpty` | 任一 DLQ 可見數 ≥ 1，1 個資料點 | 有影片轉檔失敗 |
-| `TranscodeErrorRateHigh` | 錯誤率 > 10%，連續 5 分鐘 | Worker 版本有問題、AMI 壞掉 |
+| `cloudtube-split-dlq-not-empty`、`cloudtube-transcode-dlq-not-empty` | 該 DLQ 可見數 ≥ 1，1 個資料點 | 有影片轉檔失敗 |
+| `cloudtube-transcode-error-rate` | 錯誤率 > 10%，連續 5 分鐘（沒有資料視為正常） | Worker 版本有問題、AMI 壞掉 |
 
-可選：接 SNS 寄信給組員（Learner Lab 可用 SNS email 訂閱）。
+可選：`AlarmEmail` 參數接 SNS 寄信給組員（Learner Lab 可用 SNS email 訂閱），預設不寄。
 
 ---
 

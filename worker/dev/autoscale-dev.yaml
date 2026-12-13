@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudTube Worker auto scaling for member C's own Learner Lab test (dev only).
+  Launch Template + Worker ASG + target tracking policy in the default VPC,
+  using a dev AMI made from the dev Worker EC2 (worker/docs/autoscaling-guide.md).
+  The real Worker ASG is A's (SPEC ASG-03 to ASG-05 in infra/templates/compute.yaml);
+  the ScalingPolicy below is written exactly as SPEC ASG-04 so A can copy it.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: cloudtube-dev
+    AllowedPattern: "cloudtube(-[a-z0-9]+)?"
+    Description: Prefix of the queues this ASG scales on and of the resources it creates.
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Description: Dev Worker AMI (made from the dev Worker EC2, with cloudtube-worker enabled).
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Two subnets of the default VPC in different AZs (public, so no NAT is needed).
+  SecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group of the dev Worker EC2 (no inbound rule is needed; SSH only for debugging).
+  InstanceType:
+    Type: String
+    Default: c5.large
+  MinSize:
+    Type: Number
+    Default: 1
+  MaxSize:
+    Type: Number
+    Default: 6
+    Description: Proposal and SPEC ASG-03.3. Lower it if the Learner Lab instance limit is hit.
+  TargetValue:
+    Type: Number
+    Default: 2
+    Description: Target backlog (visible transcode messages) per InService Worker (SPEC ASG-04.4).
+  RootVolumeGb:
+    Type: Number
+    Default: 30
+    MinValue: 8
+    Description: Root disk size. Must be at least the AMI snapshot size (the dev EC2's root disk, 30 GB by default). A's base AMI uses 20 GB (SPEC DEP-02.6).
+  WarmupSeconds:
+    Type: Number
+    Default: 120
+    Description: Seconds a new Worker needs before it counts in the metric (the dev AMI is pre-installed).
+
+Resources:
+  WorkerLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub "${Prefix}-worker-lt"
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: { Name: LabInstanceProfile }
+        KeyName: vockey
+        SecurityGroupIds: [!Ref SecurityGroupId]
+        MetadataOptions: { HttpTokens: required, HttpEndpoint: enabled }
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: { VolumeType: gp3, VolumeSize: !Ref RootVolumeGb, DeleteOnTermination: true }
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - { Key: Name, Value: !Sub "${Prefix}-worker" }
+              - { Key: Project, Value: cloudtube }
+
+  WorkerAsg:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: !Sub "${Prefix}-worker-asg"
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WorkerLaunchTemplate
+        Version: !GetAtt WorkerLaunchTemplate.LatestVersionNumber
+      MinSize: !Ref MinSize
+      MaxSize: !Ref MaxSize
+      VPCZoneIdentifier: !Ref SubnetIds
+      HealthCheckType: EC2
+      MetricsCollection:  # without this there is no GroupInServiceInstances and the policy cannot work
+        - Granularity: 1Minute
+          Metrics: [GroupInServiceInstances, GroupDesiredCapacity]
+      Tags:
+        - { Key: Project, Value: cloudtube, PropagateAtLaunch: false }
+
+  WorkerScalingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref WorkerAsg
+      PolicyType: TargetTrackingScaling
+      EstimatedInstanceWarmup: !Ref WarmupSeconds
+      TargetTrackingConfiguration:
+        TargetValue: !Ref TargetValue
+        CustomizedMetricSpecification:
+          Metrics:
+            - Id: m1
+              ReturnData: false
+              MetricStat:
+                Metric:
+                  Namespace: AWS/SQS
+                  MetricName: ApproximateNumberOfMessagesVisible
+                  Dimensions:
+                    - { Name: QueueName, Value: !Sub "${Prefix}-transcode" }
+                Stat: Sum
+            - Id: m2
+              ReturnData: false
+              MetricStat:
+                Metric:
+                  Namespace: AWS/AutoScaling
+                  MetricName: GroupInServiceInstances
+                  Dimensions:
+                    - { Name: AutoScalingGroupName, Value: !Ref WorkerAsg }
+                Stat: Average
+            - Id: e1
+              Label: BacklogPerWorker
+              Expression: m1 / m2
+              ReturnData: true
+
+Outputs:
+  WorkerAsgName:
+    Value: !Ref WorkerAsg

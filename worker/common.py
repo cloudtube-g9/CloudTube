@@ -153,6 +153,11 @@ class Context:
     def get_text(self, bucket, key):
         return self.s3.get_object(Bucket=bucket, Key=key)["Body"].read().decode()
 
+    def free_bytes(self):
+        """TMP_ROOT 所在磁碟（或 tmpfs）的剩餘空間。"""
+        os.makedirs(self.cfg.tmp_root, exist_ok=True)
+        return shutil.disk_usage(self.cfg.tmp_root).free
+
     @contextlib.contextmanager
     def workdir(self, name):
         os.makedirs(self.cfg.tmp_root, exist_ok=True)

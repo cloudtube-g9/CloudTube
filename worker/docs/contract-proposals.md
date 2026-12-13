@@ -11,7 +11,8 @@
 | P1 聲音獨立音軌、P2 不加 DISCONTINUITY、P3 聲音位元率 | B（播放器）、D（實驗一的片段大小） |
 | P4 不產生高於原片的畫質 | B（畫質選單要依 master.m3u8 動態顯示） |
 | P5 Worker 內部欄位 | B（只要知道「看到這些欄位不用理」） |
-| P6 DLQ 環境變數 | A（範本多兩個輸出） |
+| ~~P6 DLQ 環境變數~~（撤回） | — |
+| P7 暫存改到 `/var/tmp` | A（env 檔加一行） |
 
 ---
 
@@ -77,18 +78,22 @@ Content-Type 與其他 `.m3u8` / `.ts` 相同。沒有聲音的影片不會有 `
 - **Worker 只更新、不建立項目**。上傳事件來時 DynamoDB 沒有這部影片（Web 沒建，或已被刪除），就略過並刪掉訊息。所以手動測試時要先建 `UPLOADING` 項目再上傳。
 - 所有 Worker 的寫入都帶 `attribute_exists(video_id)` 條件，影片被刪除後不會被 Worker 寫回來。
 
-## P6. 第 7 節：新增兩個 DLQ 環境變數（Worker 用）
+## P6. ~~第 7 節：新增兩個 DLQ 環境變數~~（12/13 撤回，不需要改約定）
+
+> Worker 現在從 `cloudtube-split`、`cloudtube-transcode` 的 `RedrivePolicy` 自動找到 DLQ（SPEC SQS-01.3、01.4 已設定），env 檔不用多兩個變數，DEP-03.2 維持原樣。下面兩個變數保留為**選填**，只在想指定別的 DLQ 時用。以下是原提議，留作紀錄。
 
 | Stack 輸出 | 環境變數 | Web | Worker |
 |---|---|---|---|
 | `SplitDlqUrl` | `SPLIT_DLQ_URL` | | ✓ |
 | `TranscodeDlqUrl` | `TRANSCODE_DLQ_URL` | | ✓ |
 
-用途：Worker 整台掛掉時，沒有程式能把影片標記 FAILED，訊息逾時 3 次後被 SQS 移到 DLQ。Worker 的背景執行緒每 60 秒看一次 DLQ，把裡面的影片標成 `FAILED`（不刪訊息，DLQ 數量仍看得到，可以接警報）。沒設這兩個變數時清掃功能自動停用，其他功能不受影響。
+用途：Worker 整台掛掉時，沒有程式能把影片標記 FAILED，訊息逾時 3 次後被 SQS 移到 DLQ。Worker 的背景執行緒每 60 秒看一次 DLQ，把裡面的影片標成 `FAILED`（不刪訊息，DLQ 數量仍看得到，可以接警報）。主佇列沒有 RedrivePolicy、也沒設這兩個變數時，清掃功能自動停用，其他功能不受影響。
 
 ## P7. 第 7 節「暫存檔寫到 `/tmp`」：Amazon Linux 2023 的 `/tmp` 是記憶體（tmpfs）
 
 Worker 已照約定把暫存預設放在 `/tmp/cloudtube`（環境變數 `TMP_ROOT` 可改）。但 AL2023 預設把 `/tmp` 掛成 tmpfs，大小約是記憶體的一半，c5.large（4 GB）只有約 1.9 GB。切割時要同時放原始檔與所有分段（約原始檔的 2 倍），提案允許最大 5 GB 的影片，會放不下。請 A 在 Worker 機器上用 `df -h /tmp` 確認，並擇一：
 
-1. **（建議）** 約定改成「暫存寫到 `/var/tmp`」，`/etc/cloudtube.env` 設 `TMP_ROOT=/var/tmp/cloudtube`（EBS 30 GB）；systemd 不用改，`cloudtube` 使用者對 `/var/tmp` 本來就可寫。
+1. **（建議）** 約定改成「暫存寫到 `/var/tmp`」，`/etc/cloudtube.env` 設 `TMP_ROOT=/var/tmp/cloudtube`（根磁碟，SPEC DEP-02.6 為 20 GB）；systemd 不用改，`cloudtube` 使用者對 `/var/tmp` 本來就可寫。
 2. 保留 `/tmp`，但在 AMI 停用 tmpfs（`sudo systemctl mask tmp.mount`），讓 `/tmp` 回到根磁碟。
+
+12/13 補充：SPEC DEP-02.6 的根磁碟是 20 GB，扣掉系統約剩 15 GB，可處理最大約 7 GB 的影片，夠用。Worker 已在切割前檢查剩餘空間，不夠時標 `FAILED` 並在 `error` 寫明原因，不會切到一半才失敗。交接細節見 [`infra-handoff.md`](infra-handoff.md) 第 3 節。
