@@ -10,6 +10,7 @@
 正式環境由 systemd（deploy/cloudtube-worker.service）啟動。
 """
 
+import getpass
 import logging
 import os
 import shutil
@@ -174,7 +175,23 @@ class Worker:
             if self.protection:
                 self.protection.set(False)
 
+    def check_tmp_root(self):
+        """暫存資料夾寫不進去時馬上結束，不要領了任務才失敗、把影片送進 DLQ。"""
+        tmp_root = self.ctx.cfg.tmp_root
+        try:
+            with self.ctx.workdir("check"):
+                pass
+        except OSError as e:
+            user = getpass.getuser()
+            log.error("暫存資料夾 %s 無法寫入（使用者 %s）：%s", tmp_root, user, e)
+            raise SystemExit(
+                f"暫存資料夾 {tmp_root} 無法寫入；請執行 "
+                f"sudo install -d -o {user} -g {user} {tmp_root}，"
+                f"或刪掉別的使用者建立的舊資料夾"
+            ) from e
+
     def run_forever(self):
+        self.check_tmp_root()
         DLQSweeper(self.ctx, self.stop).start()
         log.info("Worker 開始：split=%s transcode=%s", *(u for _, u in self.queues))
         free_gb = self.ctx.free_bytes() / 1024**3

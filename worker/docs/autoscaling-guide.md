@@ -52,6 +52,12 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
    sudo sed -i '/^TMP_ROOT=/d;/^CHUNK_SECONDS=/d' /etc/cloudtube.env && printf 'TMP_ROOT=/var/tmp/cloudtube\nCHUNK_SECONDS=30\n' | sudo tee -a /etc/cloudtube.env && sudo chmod 600 /etc/cloudtube.env
    ```
 
+   暫存資料夾給 `cloudtube` 使用者（之前用別的使用者跑過 Worker 的話，舊資料夾會讓 `cloudtube` 寫不進去）：
+
+   ```bash
+   sudo rm -rf /var/tmp/cloudtube && sudo install -d -o cloudtube -g cloudtube /var/tmp/cloudtube
+   ```
+
 5. 安裝並啟動服務：
 
    ```bash
@@ -169,6 +175,7 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 |---|---|
 | ASG 一直 1 台，BacklogPerWorker 圖沒有線 | 指標要 1～2 分鐘才出現；還是沒有的話確認 ASG 的 **Monitoring** 分頁有開 group metrics（範本已設 `MetricsCollection`） |
 | 新機器 `journalctl` 看到 `Permission denied` 讀 Python | 做 AMI 前沒照第 1 步第 2 點用 `/opt/uv/python` 重建 `.venv` |
+| log 出現 `Permission denied: '/var/tmp/cloudtube/...'` 或 `暫存資料夾 ... 無法寫入` | 資料夾是別的使用者建的，照第 1 步第 4 點重建後 `sudo systemctl restart cloudtube-worker` |
 | 新機器 log 說暫存空間不足 | `/etc/cloudtube.env` 沒有 `TMP_ROOT=/var/tmp/cloudtube`，用的還是記憶體裡的 `/tmp` |
 | 很久都沒擴展 | 佇列閒置超過 6 小時後 SQS 指標會延遲；先送 1 支影片暖身，10 分鐘後再做負載測試 |
 | 縮減時看到影片的某段重做 | 縮減保護沒生效，看那台的 log 是否有「沒有 SetInstanceProtection 權限」，記下來交給 A |

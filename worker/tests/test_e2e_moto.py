@@ -462,3 +462,13 @@ def test_not_enough_temp_space_fails_with_clear_error(env, monkeypatch):
     item = ctx.get_video("full-1")
     assert item["status"] == "FAILED"
     assert "暫存空間不足" in item["error"] and "TMP_ROOT=" in item["error"]
+
+
+def test_unwritable_tmp_root_stops_worker_before_taking_tasks(env):
+    """暫存資料夾寫不進去：啟動時就結束，不領任務（不會把影片送進 DLQ）。"""
+    ctx, worker, s3, sqs, tmp = env
+    blocker = tmp / "not-a-dir"
+    blocker.write_text("x")
+    ctx.cfg = dataclasses.replace(ctx.cfg, tmp_root=str(blocker / "cloudtube"))
+    with pytest.raises(SystemExit, match="無法寫入"):
+        worker.run_forever()
