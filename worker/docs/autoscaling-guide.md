@@ -113,12 +113,50 @@ AMI 開機後要自己啟動 Worker，而且照約定以系統使用者 `cloudtu
 
 ## 4. 部署儀表板與警報
 
-1. CloudFormation → Create stack → Upload `worker/deploy/monitoring.yaml`。
-2. Stack name `cloudtube-dev-monitoring`；參數：
-   - `Prefix`：`cloudtube-dev`
-   - `WorkerAsgName`：`cloudtube-dev-worker-asg`
-   - `AlarmEmail`：想收警報信就填，否則留空（填了要去信箱按確認訂閱）
-3. Submit，完成後看 **Outputs** 的 `DashboardUrl`，點開儀表板 `cloudtube-dev-transcode`。右上角時間選 **1h**，自動重新整理選 **10s**。
+**4-1 先清空 split DLQ**：之前失敗過的訊息還在 DLQ 裡的話，警報一建好就會變紅。SQS 主控台 → `cloudtube-dev-split-dlq` → 右上 **Purge** → 輸入 `purge` 確認。`cloudtube-dev-transcode-dlq` 的 Messages available 不是 0 的話也一樣清。
+
+**4-2 下載範本**：GitHub → amy1260/Cloudtest → 分支 `worker/autoscaling-dashboard` → `worker/deploy/monitoring.yaml` → 檔案右上角 **Download raw file**。
+
+**4-3 建立 stack**（CloudFormation 主控台 → **Stacks** → **Create stack ▾** → **With new resources (standard)**）：
+
+| 頁面 | 要做的事 |
+|---|---|
+| Step 1 Create stack | **Choose an existing template** → **Upload a template file** → **Choose file** 選 `monitoring.yaml` → Next |
+| Step 2 Specify stack details | Stack name 填 `cloudtube-dev-monitoring`，參數見下表 → Next |
+| Step 3 Configure stack options | 全部維持預設，拉到最下面 → Next（這個範本沒有 IAM 資源，不會出現要勾選的確認框） |
+| Step 4 Review and create | 拉到最下面 → **Submit** |
+
+| 參數 | 填什麼 | |
+|---|---|---|
+| `AlarmEmail` | 留空；想收警報信才填自己的信箱 | |
+| `MetricsNamespace` | 維持 `CloudTube/Transcode` | |
+| `Prefix` | **改成 `cloudtube-dev`** | 預設是正式環境的 `cloudtube`，沒改的話圖表會指到不存在的佇列，全部空白 |
+| `TargetValue` | 維持 `2` | 和 ASG stack 的 `TargetValue` 相同 |
+| `WorkerAsgName` | **改成 `cloudtube-dev-worker-asg`** | 同上 |
+
+**4-4 等完成**：停在這個 stack 的 **Events** 分頁，約 1 分鐘後最上面出現 `cloudtube-dev-monitoring  CREATE_COMPLETE`（按右上的重新整理）。有填 `AlarmEmail` 的話，信箱會收到 `AWS Notification - Subscription Confirmation`，點 **Confirm subscription**。
+
+**4-5 打開儀表板**：**Outputs** 分頁 → `DashboardUrl` 那列的網址點下去（會開新分頁）。也可以從 CloudWatch 主控台 → 左邊 **Dashboards** → `cloudtube-dev-transcode` 進去。
+
+**4-6 設定顯示**（都在儀表板右上角）：
+
+- 時間範圍：點 **1h**。
+- 自動重新整理：重新整理按鈕（圓形箭頭）旁邊的 **▾** → 打開自動重新整理，間隔選 **10 seconds**。
+- 時區（建議）：時間範圍的 **Custom ▾** 裡把 **Local timezone** 改成 **UTC**，和 Worker 的 log、`load-test.sh` 的檔名一致，量時間比較不會算錯。
+- 改這些設定後畫面可能提示 **Save**：不用存，下次打開再設一次即可（儀表板由 CloudFormation 管理，在主控台改的內容下次更新 stack 會被蓋掉）。
+
+**4-7 現在應該看到的樣子**（還沒送影片）：
+
+| 圖表 | 現在 |
+|---|---|
+| 排隊數 vs Worker 台數 | 排隊數都是 0；右軸 Worker 台數、期望台數都是 1 |
+| 每台平均排隊數 | 0，上面有一條「目標值」2 的橫線 |
+| 轉檔進度、每段轉檔時間、端到端時間、錯誤率 | `No data`：Worker 還沒送出指標，轉完第一支影片後才會出現，正常 |
+| DLQ 訊息數 | 0 |
+| Worker CPU | 一條線，閒置時很低 |
+| 警報 | 3 個警報。剛建好可能是灰色 `Insufficient data`，幾分鐘內變綠色 `OK` |
+
+排隊數或 Worker 台數的圖完全沒有線：多半是 `Prefix` 或 `WorkerAsgName` 填錯。到 stack 的 **Parameters** 分頁核對，錯了就按 **Update** → **Use existing template** → 改參數 → Submit。
 
 ## 5. 負載測試
 
