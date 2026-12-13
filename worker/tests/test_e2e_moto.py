@@ -1,5 +1,6 @@
 """端到端測試：用 moto 模擬 S3 / SQS / DynamoDB，真的跑 ffmpeg。"""
 
+import dataclasses
 import json
 import os
 import shutil
@@ -415,3 +416,49 @@ def test_video_deleted_during_transcode(env):
     ]
     assert attrs["ApproximateNumberOfMessages"] == "0"
     assert attrs["ApproximateNumberOfMessagesNotVisible"] == "0"
+
+
+def test_dlq_urls_found_from_redrive_policy(env):
+    """正式環境的 /etc/cloudtube.env 沒有 DLQ 變數：從主佇列的 RedrivePolicy 找到 DLQ。"""
+    ctx, worker, s3, sqs, tmp = env
+    dlqs = {"split": ctx.cfg.split_dlq_url, "transcode": ctx.cfg.transcode_dlq_url}
+    ctx.cfg = dataclasses.replace(ctx.cfg, split_dlq_url="", transcode_dlq_url="")
+    assert dict(dlq_sweeper.resolve_dlq_urls(ctx)) == dlqs
+
+    create_item(ctx, "lost-2")
+    sqs.send_message(
+        QueueUrl=dlqs["transcode"],
+        MessageBody=json.dumps(
+            {
+                "video_id": "lost-2",
+                "idx": 0,
+                "total_chunks": 1,
+                "chunk_key": "chunks/lost-2/0000.mp4",
+            }
+        ),
+    )
+    assert dlq_sweeper.sweep_once(ctx) == 1
+    assert ctx.get_video("lost-2")["status"] == "FAILED"
+
+
+def test_queue_without_redrive_policy_is_skipped(env):
+    ctx, worker, s3, sqs, tmp = env
+    plain = sqs.create_queue(QueueName="no-redrive")["QueueUrl"]
+    ctx.cfg = dataclasses.replace(
+        ctx.cfg, split_dlq_url="", transcode_dlq_url="", split_queue_url=plain
+    )
+    assert [k for k, _ in dlq_sweeper.resolve_dlq_urls(ctx)] == ["transcode"]
+
+
+def test_not_enough_temp_space_fails_with_clear_error(env, monkeypatch):
+    """暫存空間不夠：不下載、不跑 ffmpeg，重試 3 次後標記 FAILED，error 說明原因。"""
+    ctx, worker, s3, sqs, tmp = env
+    src = str(tmp / "src.mp4")
+    make_video(src, seconds=3)
+    monkeypatch.setattr(ctx, "free_bytes", lambda: 100 * 1024**2)  # 只剩 100 MB
+    upload_and_notify(ctx, s3, sqs, src, "full-1")
+    for _ in range(3):
+        assert worker.poll_once(chunk_wait=0)
+    item = ctx.get_video("full-1")
+    assert item["status"] == "FAILED"
+    assert "暫存空間不足" in item["error"] and "TMP_ROOT=" in item["error"]

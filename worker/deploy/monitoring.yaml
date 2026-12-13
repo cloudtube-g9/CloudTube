@@ -1,0 +1,242 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudTube Worker monitoring (owner: member C). CloudWatch dashboard
+  {Prefix}-transcode and alarms for the DLQs and the transcode error rate
+  (worker/docs/design.md section 6). Can be deployed on its own as stack
+  {Prefix}-monitoring, or merged into infra/templates/compute.yaml by A.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: cloudtube
+    AllowedPattern: "cloudtube(-[a-z0-9]+)?"
+    Description: Resource name prefix. cloudtube for the real stack, cloudtube-dev for C's dev resources.
+  WorkerAsgName:
+    Type: String
+    Default: cloudtube-worker-asg
+    Description: Name of the Worker Auto Scaling group (SPEC ASG-03.1).
+  MetricsNamespace:
+    Type: String
+    Default: CloudTube/Transcode
+    Description: Namespace of the Worker's custom metrics (METRICS_NAMESPACE).
+  TargetValue:
+    Type: Number
+    Default: 2
+    Description: Target backlog per Worker of the scaling policy, drawn as a line on the dashboard (SPEC ASG-04.4).
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional. E-mail that receives alarm notifications through SNS. Leave empty for no notifications.
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasEmail
+    Properties:
+      TopicName: !Sub "${Prefix}-transcode-alarms"
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlarmEmail
+      Tags:
+        - { Key: Project, Value: cloudtube }
+
+  SplitDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-split-dlq-not-empty"
+      AlarmDescription: A split task failed 3 times and is in the DLQ. The DLQ sweeper marks the video FAILED and keeps the message; purge the DLQ after checking it.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - { Name: QueueName, Value: !Sub "${Prefix}-split-dlq" }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
+
+  TranscodeDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-transcode-dlq-not-empty"
+      AlarmDescription: A transcode task failed 3 times and is in the DLQ. The DLQ sweeper marks the video FAILED and keeps the message; purge the DLQ after checking it.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - { Name: QueueName, Value: !Sub "${Prefix}-transcode-dlq" }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
+
+  ErrorRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-transcode-error-rate"
+      AlarmDescription: More than 10% of transcode tasks failed for 5 minutes in a row (bad Worker release or AMI).
+      Metrics:
+        - Id: f
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !Ref MetricsNamespace
+              MetricName: TaskFailures
+              Dimensions:
+                - { Name: Queue, Value: transcode }
+            Period: 60
+            Stat: Sum
+        - Id: c
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !Ref MetricsNamespace
+              MetricName: ChunksCompleted
+            Period: 60
+            Stat: Sum
+        - Id: rate
+          Label: TranscodeErrorRate
+          Expression: 100 * FILL(f, 0) / (FILL(f, 0) + FILL(c, 0))
+          ReturnData: true
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${Prefix}-transcode"
+      DashboardBody: !Sub |
+        {
+          "start": "-PT3H",
+          "periodOverride": "inherit",
+          "widgets": [
+            {
+              "type": "metric", "x": 0, "y": 0, "width": 12, "height": 7,
+              "properties": {
+                "title": "排隊數 vs Worker 台數",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 60,
+                "metrics": [
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${Prefix}-transcode", {"label": "transcode 排隊中", "stat": "Maximum"}],
+                  ["AWS/SQS", "ApproximateNumberOfMessagesNotVisible", "QueueName", "${Prefix}-transcode", {"label": "transcode 處理中", "stat": "Maximum"}],
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${Prefix}-split", {"label": "split 排隊中", "stat": "Maximum"}],
+                  ["AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", "${WorkerAsgName}", {"label": "Worker 台數（InService）", "stat": "Average", "yAxis": "right"}],
+                  ["AWS/AutoScaling", "GroupDesiredCapacity", "AutoScalingGroupName", "${WorkerAsgName}", {"label": "Worker 期望台數", "stat": "Average", "yAxis": "right"}]
+                ],
+                "yAxis": {"left": {"min": 0, "label": "訊息數", "showUnits": false}, "right": {"min": 0, "label": "台數", "showUnits": false}}
+              }
+            },
+            {
+              "type": "metric", "x": 12, "y": 0, "width": 12, "height": 7,
+              "properties": {
+                "title": "每台平均排隊數（擴展指標）",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 60,
+                "metrics": [
+                  [{"expression": "m1 / m2", "label": "BacklogPerWorker", "id": "e1"}],
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${Prefix}-transcode", {"id": "m1", "stat": "Sum", "visible": false}],
+                  ["AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", "${WorkerAsgName}", {"id": "m2", "stat": "Average", "visible": false}]
+                ],
+                "annotations": {"horizontal": [{"label": "目標值", "value": ${TargetValue}}]},
+                "yAxis": {"left": {"min": 0, "showUnits": false}}
+              }
+            },
+            {
+              "type": "metric", "x": 0, "y": 7, "width": 8, "height": 6,
+              "properties": {
+                "title": "轉檔進度（每分鐘）",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 60, "stat": "Sum",
+                "metrics": [
+                  ["${MetricsNamespace}", "ChunksCompleted", {"label": "完成段數"}],
+                  ["${MetricsNamespace}", "VideosReady", {"label": "完成影片"}],
+                  ["${MetricsNamespace}", "VideosFailed", {"label": "失敗影片"}]
+                ],
+                "yAxis": {"left": {"min": 0, "showUnits": false}}
+              }
+            },
+            {
+              "type": "metric", "x": 8, "y": 7, "width": 8, "height": 6,
+              "properties": {
+                "title": "每段轉檔時間（秒）",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 60,
+                "metrics": [
+                  ["${MetricsNamespace}", "ChunkTranscodeSeconds", {"label": "平均", "stat": "Average"}],
+                  ["${MetricsNamespace}", "ChunkTranscodeSeconds", {"label": "p95", "stat": "p95"}],
+                  ["${MetricsNamespace}", "SplitSeconds", {"label": "切割（平均）", "stat": "Average"}]
+                ],
+                "yAxis": {"left": {"min": 0, "showUnits": false}}
+              }
+            },
+            {
+              "type": "metric", "x": 16, "y": 7, "width": 8, "height": 6,
+              "properties": {
+                "title": "端到端時間：上傳到可播放（秒）",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 300,
+                "metrics": [
+                  ["${MetricsNamespace}", "VideoEndToEndSeconds", {"label": "平均", "stat": "Average"}],
+                  ["${MetricsNamespace}", "VideoEndToEndSeconds", {"label": "最長", "stat": "Maximum"}]
+                ],
+                "yAxis": {"left": {"min": 0, "showUnits": false}}
+              }
+            },
+            {
+              "type": "metric", "x": 0, "y": 13, "width": 8, "height": 6,
+              "properties": {
+                "title": "轉檔錯誤率（%）",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 60,
+                "metrics": [
+                  [{"expression": "100 * FILL(f, 0) / (FILL(f, 0) + FILL(c, 0))", "label": "錯誤率", "id": "rate"}],
+                  ["${MetricsNamespace}", "TaskFailures", "Queue", "transcode", {"id": "f", "stat": "Sum", "visible": false}],
+                  ["${MetricsNamespace}", "ChunksCompleted", {"id": "c", "stat": "Sum", "visible": false}]
+                ],
+                "annotations": {"horizontal": [{"label": "警報門檻", "value": 10}]},
+                "yAxis": {"left": {"min": 0, "max": 100, "showUnits": false}}
+              }
+            },
+            {
+              "type": "metric", "x": 8, "y": 13, "width": 8, "height": 6,
+              "properties": {
+                "title": "DLQ 訊息數",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 60,
+                "metrics": [
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${Prefix}-split-dlq", {"label": "split DLQ", "stat": "Maximum"}],
+                  ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${Prefix}-transcode-dlq", {"label": "transcode DLQ", "stat": "Maximum"}]
+                ],
+                "yAxis": {"left": {"min": 0, "showUnits": false}}
+              }
+            },
+            {
+              "type": "metric", "x": 16, "y": 13, "width": 8, "height": 6,
+              "properties": {
+                "title": "Worker CPU（%）",
+                "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "period": 300,
+                "metrics": [
+                  ["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${WorkerAsgName}", {"label": "平均", "stat": "Average"}]
+                ],
+                "yAxis": {"left": {"min": 0, "max": 100, "showUnits": false}}
+              }
+            },
+            {
+              "type": "alarm", "x": 0, "y": 19, "width": 24, "height": 3,
+              "properties": {
+                "title": "警報",
+                "alarms": ["${SplitDlqAlarm.Arn}", "${TranscodeDlqAlarm.Arn}", "${ErrorRateAlarm.Arn}"]
+              }
+            }
+          ]
+        }
+
+Outputs:
+  DashboardName:
+    Value: !Ref Dashboard
+  DashboardUrl:
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/${Dashboard}"

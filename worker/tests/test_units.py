@@ -157,3 +157,10 @@ def test_contract_paths():
     assert hls_key(vid, "master.m3u8") == f"videos/{vid}/master.m3u8"
     assert chunk_playlist_key(vid, "720p", 7) == f"videos/{vid}/720p/c0007.m3u8"
     assert video_id_from_upload_key(f"uploads/{vid}/source") == vid
+
+
+def test_space_needed():
+    from split import space_needed
+
+    gb = 1024**3
+    assert space_needed(5 * gb) == 10 * gb + 256 * 1024**2  # 5 GB 影片要約 10.25 GB

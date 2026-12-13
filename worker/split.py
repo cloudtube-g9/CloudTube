@@ -70,10 +70,34 @@ def _start(ctx, vid, key):
     return False
 
 
+GB = 1024**3
+
+
+def space_needed(source_bytes):
+    """切割時同時要放原始檔與所有分段（影像約等於原始檔），再加 256 MB 給聲音、縮圖。"""
+    return 2 * source_bytes + 256 * 1024**2
+
+
+def check_space(ctx, bucket, key):
+    """空間不夠就丟出看得懂的錯誤（會寫進 DynamoDB 的 error），不要讓 ffmpeg 寫到一半才失敗。
+
+    Amazon Linux 2023 的 /tmp 是記憶體（c5.large 約 1.9 GB），大影片要把 TMP_ROOT 設到
+    /var/tmp/cloudtube（見 worker/docs/contract-proposals.md P7）。
+    """
+    size = ctx.s3.head_object(Bucket=bucket, Key=key)["ContentLength"]
+    need, free = space_needed(size), ctx.free_bytes()
+    if free < need:
+        raise RuntimeError(
+            f"暫存空間不足：影片 {size / GB:.2f} GB 需要約 {need / GB:.2f} GB，"
+            f"TMP_ROOT={ctx.cfg.tmp_root} 只剩 {free / GB:.2f} GB"
+        )
+
+
 def split_one(ctx, bucket, key, vid):
     cfg = ctx.cfg
     if not _start(ctx, vid, key):
         return
+    check_space(ctx, bucket, key)
     t0 = time.time()
     with ctx.workdir(f"split-{vid}") as tmp:
         src = os.path.join(tmp, "source")  # 約定的 key 沒有副檔名，ffprobe 會自己判斷格式

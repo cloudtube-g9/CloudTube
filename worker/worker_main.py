@@ -177,6 +177,10 @@ class Worker:
     def run_forever(self):
         DLQSweeper(self.ctx, self.stop).start()
         log.info("Worker 開始：split=%s transcode=%s", *(u for _, u in self.queues))
+        free_gb = self.ctx.free_bytes() / 1024**3
+        log.info("暫存資料夾 %s 剩餘 %.1f GB", self.ctx.cfg.tmp_root, free_gb)
+        if free_gb < 4:
+            log.warning("暫存空間偏小，大影片會切割失敗；可把 TMP_ROOT 設到 /var/tmp/cloudtube")
         while not self.stop.is_set():
             try:
                 self.poll_once()
