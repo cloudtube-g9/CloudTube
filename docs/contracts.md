@@ -51,7 +51,7 @@
 | 同上 | `videos/{video_id}/{rendition}/c{idx:04d}.m3u8` | Worker | Worker（串清單） |
 | 同上 | `videos/{video_id}/{rendition}/c{idx:04d}_{n:03d}.ts` | Worker | nginx 快取 |
 | 同上 | `videos/{video_id}/thumb.jpg` | Worker | nginx 快取 |
-| `cloudtube-artifacts-{account_id}` | `templates/`、`releases/` | 組員 A 的部署腳本 | CloudFormation、EC2 |
+| `cloudtube-artifacts-{account_id}` | `releases/` | 組員 A 的部署腳本 | EC2 |
 
 - raw bucket：上傳後 7 天由生命週期規則刪除。CORS 允許任何來源的 `PUT`（網址本身有簽章，來源網域部署前不知道）。單檔上限 5 GB。
 - hls bucket：不公開。bucket policy 只允許經由 VPC 的 S3 Gateway Endpoint（`aws:SourceVpce`）讀取，也就是只有 VPC 內的 nginx 快取讀得到。存放類別用 Intelligent-Tiering。
