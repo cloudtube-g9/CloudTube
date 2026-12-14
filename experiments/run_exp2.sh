@@ -54,6 +54,8 @@ case $PART in
   all) ;;
   *) echo "PART 要是 1、2 或 all" >&2; exit 1 ;;
 esac
+# SKIP、MAX：只跑這部分的一段（例如 Lab 時間不夠時 MAX=13，剩下的下次用 SKIP=13 補）
+ROUNDS=("${ROUNDS[@]:${SKIP:-0}:${MAX:-999}}")
 echo "== 共 ${#ROUNDS[@]} 輪，每輪 $DURATION"
 
 echo "== 設定 nginx 頻寬上限 $LIMIT"
