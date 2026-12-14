@@ -369,7 +369,7 @@
 | DEP-03.2 | 包含 contracts.md 第 7 節的全部變數：`AWS_REGION`、`RAW_BUCKET`、`HLS_BUCKET`、`VIDEOS_TABLE`、`SPLIT_QUEUE_URL`、`TRANSCODE_QUEUE_URL`、`COGNITO_USER_POOL_ID`、`COGNITO_CLIENT_ID`、`COGNITO_DOMAIN`、`APP_BASE_URL`、`FLASK_SECRET_KEY`、`CHUNK_SECONDS` | 變數名稱與 contracts.md 完全相同 |
 | DEP-03.3 | 值來自 stack 參數與 `Fn::ImportValue`，不寫死在範本中 | `compute.yaml` 中沒有 bucket、佇列或 User Pool 的實際名稱 |
 | DEP-03.4 | `APP_BASE_URL` 為 `https://{ALB DNS 名稱}` | 值相符 |
-| DEP-03.5 | `CHUNK_SECONDS` 來自 compute 參數 `ChunkSeconds`，預設 120。demo 可用 `CHUNK_SECONDS=30 deploy.sh` 改成 30 | 值與參數相符 |
+| DEP-03.5 | `CHUNK_SECONDS` 來自 compute 參數 `ChunkSeconds`，預設 120。demo 可用 `CHUNK_SECONDS=30 deploy.sh` 改成 30 | 值與參數相符。2026-12-14 實測：改成 30 後換版約 3 分鐘，新 Worker 的 env 檔為 30，926.5 秒的影片切成 31 段 |
 | DEP-03.6 | 不寫入 `AUTH_DISABLED` | 檔案中沒有這個變數 |
 | DEP-03.7 | 每個值都不是空字串 | 每一行等號後都有內容 |
 
@@ -498,9 +498,9 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 | ASG-04.2 | `transcode`：`AWS/SQS` 的 `ApproximateNumberOfMessagesVisible`，`QueueName=cloudtube-transcode`，Average（每分鐘只有一個值，Sum 與 Average 相同） | 設定相符 |
 | ASG-04.3 | `workers`：`AWS/AutoScaling` 的 `GroupInServiceInstances`，`AutoScalingGroupName=cloudtube-worker-asg`，Average | 設定相符 |
 | ASG-04.4 | 目標值 2（C 依每段轉檔時間提出，見 `worker/docs/infra-handoff.md`） | `TargetValue` 相符 |
-| ASG-04.7 | `EstimatedInstanceWarmup` 180 秒：新 Worker 要先下載程式、`uv sync` 才開始接工作 | 設定相符。之後量一次 Launching 到 `Worker 開始` 的時間，加 1 分鐘仍不超過 180 |
-| ASG-04.5 | 佇列堆積時擴展 | 一次送 20 則訊息到 `cloudtube-transcode`，10 分鐘內 Worker 數量增加。2026-12-13 實測：暫停 Worker 服務後送出，4.6 分鐘由 1 台擴到 6 台 |
-| ASG-04.6 | 佇列清空後縮回 | 清空後 30 分鐘內縮回 1 台（縮減警報要 15 個資料點，再加每分鐘縮 1 台，20 分鐘太緊）。2026-12-13 實測：換版結束（期間暫停警報擴縮）後 17 分鐘由 6 台逐步縮回 1 台，從清空算起 22 分鐘 |
+| ASG-04.5 | 佇列堆積時擴展 | 上傳真影片（假訊息會被 Worker 直接略過），10 分鐘內 Worker 數量增加。2026-12-13 實測：暫停 Worker 服務後送 20 則訊息，4.6 分鐘由 1 台擴到 6 台。2026-12-14 實測：上傳 15.4 分鐘影片切成 31 段，佇列 06:06 達 29，06:10:51 由 1 台擴到 6 台（約 5 分鐘），新機器 21–41 秒開始接工作，06:12:34 全部完成，上傳到可播放約 9 分鐘 |
+| ASG-04.6 | 佇列清空後縮回 | 清空後 30 分鐘內縮回 1 台（縮減警報要 15 個資料點，再加每分鐘縮 1 台，20 分鐘太緊）。2026-12-13 實測：換版結束（期間暫停警報擴縮）後 17 分鐘由 6 台逐步縮回 1 台，從清空算起 22 分鐘。2026-12-14 實測：06:12:34 清空，縮回 1 台的時間待補 |
+| ASG-04.7 | `EstimatedInstanceWarmup` 180 秒：新 Worker 要先下載程式、`uv sync` 才開始接工作 | 設定相符，Launching 到 `Worker 開始` 加 1 分鐘不超過 180。2026-12-14 實測 7 台：21–41 秒，保留充足緩衝 |
 
 Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS 文件沒有寫明）：擴展為連續 3 個資料點高於目標，縮減為連續 15 個資料點低於目標的 90%（Web 為 CPU 45%，Worker 為 1.8）。
 
@@ -549,8 +549,8 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 | OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`，一個都沒有就執行 `build-ami.sh` 建立。`ReleaseKey` 未指定時，用目前 HEAD 的 `releases/<commit>.tar.gz`，還沒上傳就依 DEP-01 打包 | 不帶參數執行時，機器跑的是本機 HEAD 的程式 |
 | OPS-01.8 | 每一步用 `aws cloudformation deploy`，可以重複執行 | 立即再執行一次，所有 stack 回報沒有變更 |
 | OPS-01.9 | 開頭先確認 `AWSServiceRoleForAutoScaling` 存在，不存在就建立。新帳號第一次建立 ASG 時，剛建好的角色還沒同步，會出現 `ServiceLinkedRoleFailure`（2026-12-03 實測） | 在新帳號第一次部署成功 |
-| OPS-01.11 | 最後部署 `cloudtube-monitoring`，參數用範本預設值 | stack 狀態為完成，CloudWatch 有儀表板 `cloudtube-transcode` |
-| OPS-01.10 | 從空帳號一次建好整個環境 | 在沒有任何 cloudtube 資源的 Learner Lab 帳號執行，結束後 LB-04.5 的驗收通過。2026-12-13 實測：7 分鐘完成 |
+| OPS-01.10 | 從空帳號一次建好整個環境 | 在沒有任何 cloudtube 資源的 Learner Lab 帳號執行，結束後 LB-04.5 的驗收通過。2026-12-13 實測：7 分鐘完成。2026-12-14 實測（`teardown.sh --all` 之後，含重建 AMI）：9.5 分鐘完成 |
+| OPS-01.11 | 最後部署 `cloudtube-monitoring`，參數用範本預設值 | stack 狀態為完成，CloudWatch 有儀表板 `cloudtube-transcode`。2026-12-14 實測通過，儀表板顯示擴展全程 |
 
 ### OPS-02 更新程式（併入 `deploy.sh`）
 
@@ -558,10 +558,10 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 
 | 編號 | 需求 | 驗收 |
 |---|---|---|
-| OPS-02.1 | 新的 commit 依 DEP-01 打包上傳，`cloudtube-compute` 的 `ReleaseKey` 換成新版，機器逐台換新 | `describe-stacks` 的 `ReleaseKey` 為 HEAD 的檔名 |
+| OPS-02.1 | 新的 commit 依 DEP-01 打包上傳，`cloudtube-compute` 的 `ReleaseKey` 換成新版，機器逐台換新 | `describe-stacks` 的 `ReleaseKey` 為 HEAD 的檔名。2026-12-14 實測：bucket 有舊版 release 時，仍打包並部署 HEAD（00fe8b9、f0f1702） |
 | OPS-02.2 | 換版失敗時自動回滾並印出失敗原因 | 2026-12-13 以 `release.sh` 實測：開機失敗的版本 2 分鐘內回到 `UPDATE_ROLLBACK_COMPLETE`，期間網站正常 |
 | OPS-02.3 | 新版程式在 15 分鐘內上線 | 改一行 Flask 程式後執行，15 分鐘內網站顯示新版 |
-| OPS-02.4 | 同一個 commit 重跑不更新，正常結束 | 第二次執行時三個 stack 都沒有變更，以 0 結束 |
+| OPS-02.4 | 同一個 commit 重跑不更新，正常結束 | 第二次執行時所有 stack 都沒有變更，以 0 結束 |
 
 ### OPS-03 `teardown.sh`
 
@@ -570,7 +570,7 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 | OPS-03.1 | 執行前要求輸入帳號 ID 確認，輸入不符就中止 | 輸入錯誤的 ID 時沒有任何資源被刪除 |
 | OPS-03.2 | 清空 raw 與 hls 兩個 bucket | 兩個 bucket 沒有任何物件 |
 | OPS-03.3 | 依序刪除 `cloudtube-monitoring`、`cloudtube-compute`、`cloudtube-data`、`cloudtube-network`，每個都等到刪除完成 | 四個 stack 狀態為 `DELETE_COMPLETE` |
-| OPS-03.4 | 每次都刪除 ACM 中的 cloudtube 憑證（它綁的是已刪除的 ALB 網址）。加上 `--all` 時，也清空並刪除 artifacts bucket，並取消註冊 `cloudtube-base-*` AMI、刪除其 snapshot | 憑證不存在；加 `--all` 時 bucket、AMI、snapshot 也不存在 |
+| OPS-03.4 | 每次都刪除 ACM 中的 cloudtube 憑證（它綁的是已刪除的 ALB 網址）。加上 `--all` 時，也清空並刪除 artifacts bucket，並取消註冊 `cloudtube-base-*` AMI、刪除其 snapshot | 憑證不存在；加 `--all` 時 bucket、AMI、snapshot 也不存在。2026-12-14 實測 `--all`：7 分鐘，AMI、snapshot、bucket、憑證、stack 都不存在 |
 | OPS-03.5 | 刪除後不留下計費資源 | EC2、NAT Gateway、ALB、EIP 中都沒有 cloudtube 資源 |
 
 ### OPS-04 `env-local.sh`
