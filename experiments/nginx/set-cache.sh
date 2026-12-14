@@ -11,4 +11,10 @@ nginx -t -q
 systemctl stop nginx
 find /var/cache/nginx/exp -mindepth 1 -delete
 systemctl start nginx
-echo "快取已清空，max_size=$SIZE"
+# 確認真的能回應再回報成功（nginx 啟動失敗時 systemd 會重試）
+for _ in $(seq 30); do
+  curl -skf https://localhost/healthz >/dev/null && { echo "快取已清空，max_size=$SIZE"; exit 0; }
+  sleep 2
+done
+echo "nginx 60 秒內沒有恢復：systemctl status nginx" >&2
+exit 1

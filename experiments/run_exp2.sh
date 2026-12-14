@@ -85,7 +85,8 @@ run() {  # $1=人數 $2=模式 $3=台數
   done
   env EXP_RUN="$run" EXP_SEED="$SEED" EXP_ROUTER="$ROUTER" uv run locust -f locustfile.py \
     --master --headless --expect-workers ${#LOADGEN[@]} -u "$users" -r "$users" -t "$DURATION" \
-    --host "$S3_URL" --stop-timeout 10 --only-summary --csv "$RAW/$run"
+    --host "$S3_URL" --stop-timeout 10 --only-summary --csv "$RAW/$run" ||
+    echo "== 警告：$run 有請求失敗，看 $RAW/${run}_failures.csv"
   echo "$run,end,$(date +%s)" >>"$RAW/${TAG}_runs.csv"
   curl -sf "http://localhost:$ROUTER_PORT/stats" >"$RAW/${run}_router_stats.json" || true
 }
