@@ -368,7 +368,7 @@
 | DEP-03.2 | 包含 contracts.md 第 7 節的全部變數：`AWS_REGION`、`RAW_BUCKET`、`HLS_BUCKET`、`VIDEOS_TABLE`、`SPLIT_QUEUE_URL`、`TRANSCODE_QUEUE_URL`、`COGNITO_USER_POOL_ID`、`COGNITO_CLIENT_ID`、`COGNITO_DOMAIN`、`APP_BASE_URL`、`FLASK_SECRET_KEY`、`CHUNK_SECONDS` | 變數名稱與 contracts.md 完全相同 |
 | DEP-03.3 | 值來自 stack 參數與 `Fn::ImportValue`，不寫死在範本中 | `compute.yaml` 中沒有 bucket、佇列或 User Pool 的實際名稱 |
 | DEP-03.4 | `APP_BASE_URL` 為 `https://{ALB DNS 名稱}` | 值相符 |
-| DEP-03.5 | `CHUNK_SECONDS` 為 120 | 值相符 |
+| DEP-03.5 | `CHUNK_SECONDS` 來自 compute 參數 `ChunkSeconds`，預設 120。demo 可用 `CHUNK_SECONDS=30 deploy.sh` 改成 30 | 值與參數相符 |
 | DEP-03.6 | 不寫入 `AUTH_DISABLED` | 檔案中沒有這個變數 |
 | DEP-03.7 | 每個值都不是空字串 | 每一行等號後都有內容 |
 
@@ -496,9 +496,10 @@ nginx 跑在每台 Web EC2 上（contracts.md 第 7 節）。
 | ASG-04.1 | Target tracking，customized metric 以 metric math 計算 `IF(workers > 0, transcode / workers, transcode)`，避免 0 台時除以 0 | `describe-policies` 的 `CustomizedMetricSpecification.Metrics` 有三個項目 |
 | ASG-04.2 | `transcode`：`AWS/SQS` 的 `ApproximateNumberOfMessagesVisible`，`QueueName=cloudtube-transcode`，Average（每分鐘只有一個值，Sum 與 Average 相同） | 設定相符 |
 | ASG-04.3 | `workers`：`AWS/AutoScaling` 的 `GroupInServiceInstances`，`AutoScalingGroupName=cloudtube-worker-asg`，Average | 設定相符 |
-| ASG-04.4 | 目標值 2（**待確認**，由 C 依每段轉檔時間提出） | `TargetValue` 相符 |
+| ASG-04.4 | 目標值 2（C 依每段轉檔時間提出，見 `worker/docs/infra-handoff.md`） | `TargetValue` 相符 |
+| ASG-04.7 | `EstimatedInstanceWarmup` 180 秒：新 Worker 要先下載程式、`uv sync` 才開始接工作 | 設定相符。之後量一次 Launching 到 `Worker 開始` 的時間，加 1 分鐘仍不超過 180 |
 | ASG-04.5 | 佇列堆積時擴展 | 一次送 20 則訊息到 `cloudtube-transcode`，10 分鐘內 Worker 數量增加。2026-12-13 實測：暫停 Worker 服務後送出，4.6 分鐘由 1 台擴到 6 台 |
-| ASG-04.6 | 佇列清空後縮回 | 清空後 20 分鐘內縮回 1 台。2026-12-13 實測：換版結束（期間暫停警報擴縮）後 17 分鐘由 6 台逐步縮回 1 台，從清空算起 22 分鐘 |
+| ASG-04.6 | 佇列清空後縮回 | 清空後 30 分鐘內縮回 1 台（縮減警報要 15 個資料點，再加每分鐘縮 1 台，20 分鐘太緊）。2026-12-13 實測：換版結束（期間暫停警報擴縮）後 17 分鐘由 6 台逐步縮回 1 台，從清空算起 22 分鐘 |
 
 Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS 文件沒有寫明）：擴展為連續 3 個資料點高於目標，縮減為連續 15 個資料點低於目標的 90%（Web 為 CPU 45%，Worker 為 1.8）。
 

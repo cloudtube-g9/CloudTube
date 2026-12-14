@@ -111,6 +111,11 @@ COMPUTE_PARAMS=("AmiId=$AMI_ID" "ReleaseKey=$RELEASE_KEY" "CertificateArn=$CERT_
 if ! stack_exists cloudtube-compute; then
   COMPUTE_PARAMS+=("FlaskSecretKey=$(openssl rand -hex 32)")
 fi
+# DEP-03.5: CHUNK_SECONDS=30 deploy.sh for a demo. Left out, the stack keeps
+# its current value (120 on a new stack).
+if [ -n "${CHUNK_SECONDS:-}" ]; then
+  COMPUTE_PARAMS+=("ChunkSeconds=$CHUNK_SECONDS")
+fi
 
 deploy_stack cloudtube-compute compute.yaml "${COMPUTE_PARAMS[@]}" \
   || { show_failures cloudtube-compute; die "cloudtube-compute failed"; }

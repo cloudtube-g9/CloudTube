@@ -28,6 +28,11 @@ Parameters:
   WorkerMaxSize:
     Type: Number
     Default: 6
+  ChunkSeconds:
+    Type: Number
+    Default: 120
+    MinValue: 10
+    Description: Seconds per chunk (DEP-03.5). 120 normally; 30 for a demo, so a short video makes more chunks and scaling shows sooner.
 
 Resources:
   # ---------- DEP-02 Launch templates ----------
@@ -75,7 +80,7 @@ Resources:
               export SPLIT_QUEUE_URL=${SplitQueueUrl} TRANSCODE_QUEUE_URL=${TranscodeQueueUrl}
               export SPLIT_DLQ_URL=${SplitDlqUrl} TRANSCODE_DLQ_URL=${TranscodeDlqUrl}
               export COGNITO_USER_POOL_ID=${UserPoolId} COGNITO_CLIENT_ID=${UserPoolClientId} COGNITO_DOMAIN=${CognitoDomain}
-              export APP_BASE_URL=${AppBaseUrl} FLASK_SECRET_KEY=${FlaskSecretKey}
+              export APP_BASE_URL=${AppBaseUrl} FLASK_SECRET_KEY=${FlaskSecretKey} CHUNK_SECONDS=${ChunkSeconds}
               echo "downloading ${ReleaseKey}"
               aws s3 cp --region ${AWS::Region} s3://cloudtube-artifacts-${AWS::AccountId}/${ReleaseKey} /tmp/release.tar.gz
               mkdir -p /opt/cloudtube
@@ -137,7 +142,7 @@ Resources:
               export SPLIT_QUEUE_URL=${SplitQueueUrl} TRANSCODE_QUEUE_URL=${TranscodeQueueUrl}
               export SPLIT_DLQ_URL=${SplitDlqUrl} TRANSCODE_DLQ_URL=${TranscodeDlqUrl}
               export COGNITO_USER_POOL_ID=${UserPoolId} COGNITO_CLIENT_ID=${UserPoolClientId} COGNITO_DOMAIN=${CognitoDomain}
-              export APP_BASE_URL=${AppBaseUrl} FLASK_SECRET_KEY=${FlaskSecretKey}
+              export APP_BASE_URL=${AppBaseUrl} FLASK_SECRET_KEY=${FlaskSecretKey} CHUNK_SECONDS=${ChunkSeconds}
               echo "downloading ${ReleaseKey}"
               aws s3 cp --region ${AWS::Region} s3://cloudtube-artifacts-${AWS::AccountId}/${ReleaseKey} /tmp/release.tar.gz
               mkdir -p /opt/cloudtube
@@ -291,7 +296,9 @@ Resources:
       PolicyName: cloudtube-worker-backlog
       AutoScalingGroupName: !Ref WorkerAsg
       PolicyType: TargetTrackingScaling
-      EstimatedInstanceWarmup: 90
+      # A new Worker downloads the release and runs uv sync before it takes
+      # work, so it counts toward the average only after 180 s (C's handoff).
+      EstimatedInstanceWarmup: 180
       TargetTrackingConfiguration:
         TargetValue: 2
         CustomizedMetricSpecification:
