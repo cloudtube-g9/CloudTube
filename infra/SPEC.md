@@ -568,7 +568,7 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 | OPS-03.1 | 執行前要求輸入帳號 ID 確認，輸入不符就中止 | 輸入錯誤的 ID 時沒有任何資源被刪除 |
 | OPS-03.2 | 清空 raw 與 hls 兩個 bucket | 兩個 bucket 沒有任何物件 |
 | OPS-03.3 | 依序刪除 `cloudtube-compute`、`cloudtube-data`、`cloudtube-network`，每個都等到刪除完成 | 三個 stack 狀態為 `DELETE_COMPLETE` |
-| OPS-03.4 | 每次都刪除 ACM 中的 cloudtube 憑證（它綁的是已刪除的 ALB 網址）。加上 `--all` 時，也清空並刪除 artifacts bucket | 憑證不存在；加 `--all` 時 bucket 也不存在 |
+| OPS-03.4 | 每次都刪除 ACM 中的 cloudtube 憑證（它綁的是已刪除的 ALB 網址）。加上 `--all` 時，也清空並刪除 artifacts bucket，並取消註冊 `cloudtube-base-*` AMI、刪除其 snapshot | 憑證不存在；加 `--all` 時 bucket、AMI、snapshot 也不存在 |
 | OPS-03.5 | 刪除後不留下計費資源 | EC2、NAT Gateway、ALB、EIP 中都沒有 cloudtube 資源 |
 
 ### OPS-04 `env-local.sh`

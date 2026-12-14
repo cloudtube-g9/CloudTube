@@ -70,7 +70,7 @@ infra/scripts/env-local.sh    # 已有 .env 時要加 --force
 
 ```bash
 infra/scripts/teardown.sh         # 平常用這個
-infra/scripts/teardown.sh --all   # 學期結束，完全清空
+infra/scripts/teardown.sh --all   # 學期結束，完全清空（連 artifacts bucket 和 AMI 一起刪）
 ```
 
-要輸入帳號 ID 確認。會刪除三個 stack、所有上傳的影片和憑證。不加 `--all` 時保留 artifacts bucket，下次部署不用重新打包。**不用時記得關**，NAT 和 ALB 開著就會計費。
+要輸入帳號 ID 確認。會刪除三個 stack、所有上傳的影片和憑證。不加 `--all` 時保留 artifacts bucket 和 AMI，下次部署不用重新打包、重建 AMI。**不用時記得關**，NAT 和 ALB 開著就會計費。
