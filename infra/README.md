@@ -24,7 +24,7 @@ Web 和 Worker 兩個 ASG，加上 HTTPS listener。Web 依 CPU 擴展（目標 
 
 | 資源 | 用途 | 誰建立 |
 |---|---|---|
-| artifacts bucket | `cloudtube-artifacts-<帳號ID>`，存放程式版本 `releases/<commit>.tar.gz`，新機器開機時從這裡下載程式 | `deploy.sh`、`release.sh` |
+| artifacts bucket | `cloudtube-artifacts-<帳號ID>`，存放程式版本 `releases/<commit>.tar.gz`，新機器開機時從這裡下載程式 | `deploy.sh` |
 | AMI | `cloudtube-base-*`，預先裝好 nginx、ffmpeg、Python 套件，開機只需設定和啟動服務 | `build-ami.sh`，由 `deploy.sh` 在找不到時呼叫 |
 | 憑證 | ACM 裡的自簽憑證，綁 ALB 網址 | `deploy.sh` |
 
@@ -53,10 +53,10 @@ infra/scripts/deploy.sh
 
 ```bash
 git commit ...
-infra/scripts/release.sh
+infra/scripts/deploy.sh
 ```
 
-`release.sh` 打包本機已 commit 的程式並上傳，接著自動把 Web 和 Worker 一台一台換成新版，網站不會中斷。
+和部署整套環境是同一個指令。`deploy.sh` 打包 HEAD 並上傳，範本有改也一起套用，Web 和 Worker 一台一台換成新版，網站不會中斷。新版開機失敗會自動退回舊版。
 
 ### 本機開發（B、C 用）
 

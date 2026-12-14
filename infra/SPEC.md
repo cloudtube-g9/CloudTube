@@ -351,13 +351,13 @@
 
 ## DEP 部署
 
-### DEP-01 Release 封裝（`infra/scripts/release.sh` 的打包步驟）
+### DEP-01 Release 封裝（`infra/scripts/deploy.sh` 的打包步驟）
 
 | 編號 | 需求 | 驗收 |
 |---|---|---|
 | DEP-01.1 | 封裝 `web/`、`worker/`、`pyproject.toml`、`uv.lock`、`.python-version`、`infra/boot.sh`、`infra/nginx/`、`infra/systemd/` | 解壓後恰好是這八項 |
 | DEP-01.2 | 檔名 `releases/{git short sha}.tar.gz` | 檔名與 `git rev-parse --short HEAD` 相符 |
-| DEP-01.3 | 工作目錄有未 commit 的變更時拒絕打包 | 改動一個檔案不 commit，腳本以非零結束碼退出 |
+| DEP-01.3 | 工作目錄有未 commit 的變更時拒絕部署（範本也要和 commit 一致） | 改動一個檔案不 commit，腳本以非零結束碼退出 |
 | DEP-01.4 | 上傳到 artifacts bucket | S3-01.4 的驗收通過 |
 
 ### DEP-03 環境變數檔 `/etc/cloudtube.env`
@@ -545,20 +545,21 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 | OPS-01.4 | 讀取 ALB DNS 名稱，產生自簽憑證並匯入 ACM。已存在且 CN 相符就略過 | 重複執行時 ACM 中只有一張 cloudtube 憑證 |
 | OPS-01.5 | 部署 `cloudtube-data` | stack 狀態為完成 |
 | OPS-01.6 | 部署 `cloudtube-compute`，傳入 `AmiId`、`ReleaseKey`、`CertificateArn`、`FlaskSecretKey` | stack 狀態為完成 |
-| OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`，一個都沒有就執行 `build-ami.sh` 建立。`ReleaseKey` 未指定時，用目前 HEAD 的 `releases/<commit>.tar.gz`，還沒上傳就執行 `release.sh` 打包（只上傳，不另外換版） | 不帶參數執行時，機器跑的是本機 HEAD 的程式 |
+| OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`，一個都沒有就執行 `build-ami.sh` 建立。`ReleaseKey` 未指定時，用目前 HEAD 的 `releases/<commit>.tar.gz`，還沒上傳就依 DEP-01 打包 | 不帶參數執行時，機器跑的是本機 HEAD 的程式 |
 | OPS-01.8 | 每一步用 `aws cloudformation deploy`，可以重複執行 | 立即再執行一次，所有 stack 回報沒有變更 |
 | OPS-01.9 | 開頭先確認 `AWSServiceRoleForAutoScaling` 存在，不存在就建立。新帳號第一次建立 ASG 時，剛建好的角色還沒同步，會出現 `ServiceLinkedRoleFailure`（2026-12-03 實測） | 在新帳號第一次部署成功 |
 | OPS-01.10 | 從空帳號一次建好整個環境 | 在沒有任何 cloudtube 資源的 Learner Lab 帳號執行，結束後 LB-04.5 的驗收通過。2026-12-13 實測：7 分鐘完成 |
 
-### OPS-02 `release.sh`
+### OPS-02 更新程式（併入 `deploy.sh`）
+
+原本的 `release.sh` 只換程式，會漏掉 network、data 範本的修改，第 3 週併入 `deploy.sh`：commit 後執行 `deploy.sh`，範本與程式一起更新。
 
 | 編號 | 需求 | 驗收 |
 |---|---|---|
-| OPS-02.1 | 執行 DEP-01 的打包與上傳 | DEP-01 的驗收通過 |
-| OPS-02.2 | 以新的 `ReleaseKey` 更新 `cloudtube-compute`，其他參數沿用舊值 | `describe-stacks` 只有 `ReleaseKey` 改變 |
-| OPS-02.3 | 等到更新完成，輸出最終狀態 | 腳本結束時印出 `UPDATE_COMPLETE` 或失敗原因 |
-| OPS-02.4 | 新版程式在 15 分鐘內上線 | 改一行 Flask 程式後執行，15 分鐘內網站顯示新版 |
-| OPS-02.5 | `cloudtube-compute` 已經是這個版本時不更新，正常結束 | 同一個 commit 執行兩次，第二次印出 already runs 並以 0 結束（2026-12-13 實測通過） |
+| OPS-02.1 | 新的 commit 依 DEP-01 打包上傳，`cloudtube-compute` 的 `ReleaseKey` 換成新版，機器逐台換新 | `describe-stacks` 的 `ReleaseKey` 為 HEAD 的檔名 |
+| OPS-02.2 | 換版失敗時自動回滾並印出失敗原因 | 2026-12-13 以 `release.sh` 實測：開機失敗的版本 2 分鐘內回到 `UPDATE_ROLLBACK_COMPLETE`，期間網站正常 |
+| OPS-02.3 | 新版程式在 15 分鐘內上線 | 改一行 Flask 程式後執行，15 分鐘內網站顯示新版 |
+| OPS-02.4 | 同一個 commit 重跑不更新，正常結束 | 第二次執行時三個 stack 都沒有變更，以 0 結束 |
 
 ### OPS-03 `teardown.sh`
 
