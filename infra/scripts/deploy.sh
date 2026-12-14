@@ -11,7 +11,6 @@ cd "$REPO_ROOT"
 
 AMI_ID=${1:-}
 RELEASE_KEY=${2:-}
-TEMPLATES=infra/templates
 
 # DEP-01.3: what runs must match a commit, templates included.
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -63,7 +62,7 @@ aws iam get-role --role-name AWSServiceRoleForAutoScaling >/dev/null 2>&1 \
 clear_failed_create cloudtube-network
 MY_IP=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
 log "Bastion SSH allowed from $MY_IP/32"
-deploy_stack cloudtube-network $TEMPLATES/network.yaml "AdminCidr=$MY_IP/32"
+deploy_stack cloudtube-network infra/templates/network.yaml "AdminCidr=$MY_IP/32"
 
 # ---------- OPS-01.4: self-signed certificate for the ALB name ----------
 ALB_DNS=$(stack_output cloudtube-network AlbDnsName)
@@ -84,7 +83,7 @@ fi
 
 # ---------- OPS-01.5: data ----------
 clear_failed_create cloudtube-data
-deploy_stack cloudtube-data $TEMPLATES/data.yaml
+deploy_stack cloudtube-data infra/templates/data.yaml
 
 # ---------- OPS-01.7: which image and release ----------
 if [ -z "$AMI_ID" ]; then
@@ -127,7 +126,7 @@ if [ -n "${CHUNK_SECONDS:-}" ]; then
   COMPUTE_PARAMS+=("ChunkSeconds=$CHUNK_SECONDS")
 fi
 
-deploy_stack cloudtube-compute $TEMPLATES/compute.yaml "${COMPUTE_PARAMS[@]}" \
+deploy_stack cloudtube-compute infra/templates/compute.yaml "${COMPUTE_PARAMS[@]}" \
   || { show_failures cloudtube-compute; die "cloudtube-compute failed"; }
 
 # ---------- OPS-01.11: C's dashboard and alarms ----------
