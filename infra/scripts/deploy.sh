@@ -18,13 +18,13 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   die "commit or discard your changes first; deploy.sh deploys HEAD only"
 fi
 
-# deploy_stack name template [Key=Value ...]
+# deploy_stack name template-path [Key=Value ...]
 # Parameters not given keep their old value on an existing stack.
 deploy_stack() {
   local name=$1 template=$2
   shift 2
   log "deploying $name"
-  local args=(--stack-name "$name" --template-file "$TEMPLATES/$template"
+  local args=(--stack-name "$name" --template-file "$template"
     --tags Project=cloudtube --no-fail-on-empty-changeset)
   [ $# -gt 0 ] && args+=(--parameter-overrides "$@")
   aws cloudformation deploy "${args[@]}" >/dev/null
@@ -63,7 +63,7 @@ aws iam get-role --role-name AWSServiceRoleForAutoScaling >/dev/null 2>&1 \
 clear_failed_create cloudtube-network
 MY_IP=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
 log "Bastion SSH allowed from $MY_IP/32"
-deploy_stack cloudtube-network network.yaml "AdminCidr=$MY_IP/32"
+deploy_stack cloudtube-network $TEMPLATES/network.yaml "AdminCidr=$MY_IP/32"
 
 # ---------- OPS-01.4: self-signed certificate for the ALB name ----------
 ALB_DNS=$(stack_output cloudtube-network AlbDnsName)
@@ -84,7 +84,7 @@ fi
 
 # ---------- OPS-01.5: data ----------
 clear_failed_create cloudtube-data
-deploy_stack cloudtube-data data.yaml
+deploy_stack cloudtube-data $TEMPLATES/data.yaml
 
 # ---------- OPS-01.7: which image and release ----------
 if [ -z "$AMI_ID" ]; then
@@ -127,7 +127,12 @@ if [ -n "${CHUNK_SECONDS:-}" ]; then
   COMPUTE_PARAMS+=("ChunkSeconds=$CHUNK_SECONDS")
 fi
 
-deploy_stack cloudtube-compute compute.yaml "${COMPUTE_PARAMS[@]}" \
+deploy_stack cloudtube-compute $TEMPLATES/compute.yaml "${COMPUTE_PARAMS[@]}" \
   || { show_failures cloudtube-compute; die "cloudtube-compute failed"; }
+
+# ---------- OPS-01.11: C's dashboard and alarms ----------
+# Its own stack, after compute: it only names the queues and the Worker ASG.
+deploy_stack cloudtube-monitoring worker/deploy/monitoring.yaml \
+  || { show_failures cloudtube-monitoring; die "cloudtube-monitoring failed"; }
 
 log "done: https://$ALB_DNS/ (self-signed certificate, so the browser warns once)"

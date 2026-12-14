@@ -38,6 +38,7 @@ delete_stack() {
 # ---------- OPS-03.2, 03.3: reverse order of the imports ----------
 # Compute goes first, so no Worker is left to write into hls after it is
 # emptied. A stack cannot delete a bucket that still has objects.
+delete_stack cloudtube-monitoring
 delete_stack cloudtube-compute
 empty_bucket "cloudtube-raw-$ACCOUNT_ID"
 empty_bucket "cloudtube-hls-$ACCOUNT_ID"

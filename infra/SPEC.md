@@ -241,6 +241,7 @@
 | `cloudtube-network` | `infra/templates/network.yaml` | NET、SEC、LB-01 |
 | `cloudtube-data` | `infra/templates/data.yaml` | S3-02–S3-04、DDB、SQS、COG |
 | `cloudtube-compute` | `infra/templates/compute.yaml` | DEP、LB-02–LB-04、ASG |
+| `cloudtube-monitoring` | `worker/deploy/monitoring.yaml`（組員 C 維護） | 儀表板 `cloudtube-transcode`、DLQ 與錯誤率警報。只用名稱指向佇列和 ASG，不建其他 stack 的資源 |
 
 | 編號 | 需求 | 驗收 |
 |---|---|---|
@@ -548,6 +549,7 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 | OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`，一個都沒有就執行 `build-ami.sh` 建立。`ReleaseKey` 未指定時，用目前 HEAD 的 `releases/<commit>.tar.gz`，還沒上傳就依 DEP-01 打包 | 不帶參數執行時，機器跑的是本機 HEAD 的程式 |
 | OPS-01.8 | 每一步用 `aws cloudformation deploy`，可以重複執行 | 立即再執行一次，所有 stack 回報沒有變更 |
 | OPS-01.9 | 開頭先確認 `AWSServiceRoleForAutoScaling` 存在，不存在就建立。新帳號第一次建立 ASG 時，剛建好的角色還沒同步，會出現 `ServiceLinkedRoleFailure`（2026-12-03 實測） | 在新帳號第一次部署成功 |
+| OPS-01.11 | 最後部署 `cloudtube-monitoring`，參數用範本預設值 | stack 狀態為完成，CloudWatch 有儀表板 `cloudtube-transcode` |
 | OPS-01.10 | 從空帳號一次建好整個環境 | 在沒有任何 cloudtube 資源的 Learner Lab 帳號執行，結束後 LB-04.5 的驗收通過。2026-12-13 實測：7 分鐘完成 |
 
 ### OPS-02 更新程式（併入 `deploy.sh`）
@@ -567,7 +569,7 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 |---|---|---|
 | OPS-03.1 | 執行前要求輸入帳號 ID 確認，輸入不符就中止 | 輸入錯誤的 ID 時沒有任何資源被刪除 |
 | OPS-03.2 | 清空 raw 與 hls 兩個 bucket | 兩個 bucket 沒有任何物件 |
-| OPS-03.3 | 依序刪除 `cloudtube-compute`、`cloudtube-data`、`cloudtube-network`，每個都等到刪除完成 | 三個 stack 狀態為 `DELETE_COMPLETE` |
+| OPS-03.3 | 依序刪除 `cloudtube-monitoring`、`cloudtube-compute`、`cloudtube-data`、`cloudtube-network`，每個都等到刪除完成 | 四個 stack 狀態為 `DELETE_COMPLETE` |
 | OPS-03.4 | 每次都刪除 ACM 中的 cloudtube 憑證（它綁的是已刪除的 ALB 網址）。加上 `--all` 時，也清空並刪除 artifacts bucket，並取消註冊 `cloudtube-base-*` AMI、刪除其 snapshot | 憑證不存在；加 `--all` 時 bucket、AMI、snapshot 也不存在 |
 | OPS-03.5 | 刪除後不留下計費資源 | EC2、NAT Gateway、ALB、EIP 中都沒有 cloudtube 資源 |
 

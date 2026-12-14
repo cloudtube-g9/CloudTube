@@ -20,6 +20,10 @@ VPC 分成兩個 AZ，各有 public 和 private 子網路。ALB、NAT 和 Bastio
 
 Web 和 Worker 兩個 ASG，加上 HTTPS listener。Web 依 CPU 擴展（目標 50%），Worker 依每台平均排隊數擴展（目標 2）。新機器開機時下載程式並執行 `infra/boot.sh`，完成後才算上線。換版時一台一台替換，網站不會中斷。
 
+### cloudtube-monitoring
+
+組員 C 的 CloudWatch 儀表板 `cloudtube-transcode`（排隊數與 Worker 台數、每段轉檔時間、DLQ、錯誤率）和 3 個警報，範本在 `worker/deploy/monitoring.yaml`。在 compute 之後部署，只用名稱指向佇列和 Worker ASG。
+
 ### Stack 以外的資源
 
 | 資源 | 用途 | 誰建立 |
@@ -43,7 +47,7 @@ infra/scripts/deploy.sh
 CHUNK_SECONDS=30 infra/scripts/deploy.sh   # 改成 30 秒一段（預設 120）
 ```
 
-依序建立或更新 network、data、compute 三個 stack，從空帳號約 10 分鐘（已有 AMI 時約 7 分鐘）。完成時會印出網址，例如 `https://cloudtube-alb-xxxx.us-east-1.elb.amazonaws.com/`。憑證是自簽的，瀏覽器第一次會出現警告，按繼續前往即可。
+依序建立或更新 network、data、compute、monitoring 四個 stack，從空帳號約 10 分鐘（已有 AMI 時約 7 分鐘）。完成時會印出網址，例如 `https://cloudtube-alb-xxxx.us-east-1.elb.amazonaws.com/`。憑證是自簽的，瀏覽器第一次會出現警告，按繼續前往即可。
 
 - 預設使用最新的 `cloudtube-base-*` AMI 和本機目前 HEAD 的程式。帳號裡還沒有 AMI 時會先自動建一個，HEAD 還沒上傳時會先打包，所以要先 commit。全新帳號第一次會比較久。
 - 要指定版本：`deploy.sh ami-xxxx releases/abc1234.tar.gz`
@@ -74,4 +78,4 @@ infra/scripts/teardown.sh         # 平常用這個
 infra/scripts/teardown.sh --all   # 學期結束，完全清空（連 artifacts bucket 和 AMI 一起刪）
 ```
 
-要輸入帳號 ID 確認。會刪除三個 stack、所有上傳的影片和憑證。不加 `--all` 時保留 artifacts bucket 和 AMI，下次部署不用重新打包、重建 AMI。**不用時記得關**，NAT 和 ALB 開著就會計費。
+要輸入帳號 ID 確認。會刪除四個 stack、所有上傳的影片和憑證。不加 `--all` 時保留 artifacts bucket 和 AMI，下次部署不用重新打包、重建 AMI。**不用時記得關**，NAT 和 ALB 開著就會計費。
