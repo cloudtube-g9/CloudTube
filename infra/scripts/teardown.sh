@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 # Delete the whole platform (SPEC OPS-03). Videos in the raw and hls buckets
-# are deleted too, and so is the certificate. With --all, also the artifacts bucket.
+# are deleted too, and so is the certificate. With --all, also the artifacts
+# bucket and the cloudtube-base-* images, leaving the account empty.
 # Usage: infra/scripts/teardown.sh [--all]
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -15,7 +16,7 @@ esac
 
 # ---------- OPS-03.1: confirm the account ----------
 echo "This deletes every cloudtube stack and all uploaded videos in account $ACCOUNT_ID." >&2
-[ "$ALL" -eq 1 ] && echo "--all: the artifacts bucket and its releases go too." >&2
+[ "$ALL" -eq 1 ] && echo "--all: the artifacts bucket, its releases and the cloudtube-base-* images go too." >&2
 read -r -p "Type the account ID to continue: " answer
 [ "$answer" = "$ACCOUNT_ID" ] || die "account ID does not match; nothing was deleted"
 
@@ -37,6 +38,7 @@ delete_stack() {
 # ---------- OPS-03.2, 03.3: reverse order of the imports ----------
 # Compute goes first, so no Worker is left to write into hls after it is
 # emptied. A stack cannot delete a bucket that still has objects.
+delete_stack cloudtube-monitoring
 delete_stack cloudtube-compute
 empty_bucket "cloudtube-raw-$ACCOUNT_ID"
 empty_bucket "cloudtube-hls-$ACCOUNT_ID"
@@ -52,13 +54,24 @@ for arn in $(aws acm list-certificates --query 'CertificateSummaryList[].Certifi
   fi
 done
 
-# ---------- OPS-03.4: --all also drops the releases ----------
+# ---------- OPS-03.4: --all also drops the releases and the images ----------
 if [ "$ALL" -eq 1 ]; then
   if aws s3api head-bucket --bucket "$ARTIFACTS_BUCKET" >/dev/null 2>&1; then
     log "deleting $ARTIFACTS_BUCKET"
     # rb --force empties the bucket first; S3 refuses to delete a full one.
     aws s3 rb --force "s3://$ARTIFACTS_BUCKET" >/dev/null
   fi
+  # An image keeps billing through its snapshot, so delete both.
+  for ami in $(aws ec2 describe-images --owners self --filters 'Name=name,Values=cloudtube-base-*' \
+    --query 'Images[].ImageId' --output text); do
+    snaps=$(aws ec2 describe-images --image-ids "$ami" \
+      --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text)
+    log "deleting image $ami"
+    aws ec2 deregister-image --image-id "$ami" >/dev/null
+    for snap in $snaps; do
+      aws ec2 delete-snapshot --snapshot-id "$snap"
+    done
+  done
 fi
 
 log "done"

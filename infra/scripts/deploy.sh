@@ -1,24 +1,29 @@
 #!/bin/bash
 set -euo pipefail
-# Build the whole platform, or bring it up to date (SPEC OPS-01). Safe to
-# rerun: a stack with no changes is left alone.
+# Build the whole platform, or bring it up to date after a commit (SPEC
+# OPS-01, OPS-02): templates, code and all. Safe to rerun: a stack with no
+# changes is left alone.
 # Usage: infra/scripts/deploy.sh [AmiId] [ReleaseKey]
-#   Both default to the newest cloudtube-base-* image and releases/ file.
+#   Defaults: the newest cloudtube-base-* image and the release of HEAD.
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$(dirname "$0")/lib.sh"
 cd "$REPO_ROOT"
 
 AMI_ID=${1:-}
 RELEASE_KEY=${2:-}
-TEMPLATES=infra/templates
 
-# deploy_stack name template [Key=Value ...]
+# DEP-01.3: what runs must match a commit, templates included.
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  die "commit or discard your changes first; deploy.sh deploys HEAD only"
+fi
+
+# deploy_stack name template-path [Key=Value ...]
 # Parameters not given keep their old value on an existing stack.
 deploy_stack() {
   local name=$1 template=$2
   shift 2
   log "deploying $name"
-  local args=(--stack-name "$name" --template-file "$TEMPLATES/$template"
+  local args=(--stack-name "$name" --template-file "$template"
     --tags Project=cloudtube --no-fail-on-empty-changeset)
   [ $# -gt 0 ] && args+=(--parameter-overrides "$@")
   aws cloudformation deploy "${args[@]}" >/dev/null
@@ -57,7 +62,7 @@ aws iam get-role --role-name AWSServiceRoleForAutoScaling >/dev/null 2>&1 \
 clear_failed_create cloudtube-network
 MY_IP=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
 log "Bastion SSH allowed from $MY_IP/32"
-deploy_stack cloudtube-network network.yaml "AdminCidr=$MY_IP/32"
+deploy_stack cloudtube-network infra/templates/network.yaml "AdminCidr=$MY_IP/32"
 
 # ---------- OPS-01.4: self-signed certificate for the ALB name ----------
 ALB_DNS=$(stack_output cloudtube-network AlbDnsName)
@@ -78,7 +83,7 @@ fi
 
 # ---------- OPS-01.5: data ----------
 clear_failed_create cloudtube-data
-deploy_stack cloudtube-data data.yaml
+deploy_stack cloudtube-data infra/templates/data.yaml
 
 # ---------- OPS-01.7: which image and release ----------
 if [ -z "$AMI_ID" ]; then
@@ -92,13 +97,17 @@ if [ -z "$AMI_ID" ]; then
   fi
 fi
 if [ -z "$RELEASE_KEY" ]; then
-  # The backticks are JMESPath, not shell. An empty prefix has no Contents.
-  # shellcheck disable=SC2016
-  RELEASE_KEY=$(aws s3api list-objects-v2 --bucket "$ARTIFACTS_BUCKET" --prefix releases/ \
-    --query 'sort_by(Contents || `[]`, &LastModified)[-1].Key' --output text)
-  if [ "$RELEASE_KEY" = None ]; then
-    log "no release uploaded yet; packaging HEAD"
-    RELEASE_KEY=$("$REPO_ROOT/infra/scripts/release.sh" | tail -n 1)
+  # DEP-01: package HEAD once; a commit already uploaded is reused.
+  SHA=$(git rev-parse --short HEAD)
+  RELEASE_KEY="releases/$SHA.tar.gz"
+  if ! aws s3api head-object --bucket "$ARTIFACTS_BUCKET" --key "$RELEASE_KEY" >/dev/null 2>&1; then
+    TARBALL=$(mktemp -t "cloudtube-$SHA.XXXXXX")
+    git archive --format=tar.gz -o "$TARBALL" HEAD -- \
+      web worker pyproject.toml uv.lock .python-version \
+      infra/boot.sh infra/nginx infra/systemd
+    aws s3 cp --only-show-errors "$TARBALL" "s3://$ARTIFACTS_BUCKET/$RELEASE_KEY"
+    rm -f "$TARBALL"
+    log "uploaded $RELEASE_KEY"
   fi
 fi
 log "image $AMI_ID, release $RELEASE_KEY"
@@ -111,8 +120,18 @@ COMPUTE_PARAMS=("AmiId=$AMI_ID" "ReleaseKey=$RELEASE_KEY" "CertificateArn=$CERT_
 if ! stack_exists cloudtube-compute; then
   COMPUTE_PARAMS+=("FlaskSecretKey=$(openssl rand -hex 32)")
 fi
+# DEP-03.5: CHUNK_SECONDS=30 deploy.sh for a demo. Left out, the stack keeps
+# its current value (120 on a new stack).
+if [ -n "${CHUNK_SECONDS:-}" ]; then
+  COMPUTE_PARAMS+=("ChunkSeconds=$CHUNK_SECONDS")
+fi
 
-deploy_stack cloudtube-compute compute.yaml "${COMPUTE_PARAMS[@]}" \
+deploy_stack cloudtube-compute infra/templates/compute.yaml "${COMPUTE_PARAMS[@]}" \
   || { show_failures cloudtube-compute; die "cloudtube-compute failed"; }
+
+# ---------- OPS-01.11: C's dashboard and alarms ----------
+# Its own stack, after compute: it only names the queues and the Worker ASG.
+deploy_stack cloudtube-monitoring worker/deploy/monitoring.yaml \
+  || { show_failures cloudtube-monitoring; die "cloudtube-monitoring failed"; }
 
 log "done: https://$ALB_DNS/ (self-signed certificate, so the browser warns once)"
