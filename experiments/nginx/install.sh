@@ -16,8 +16,8 @@ S3_HOST=$BUCKET.s3.us-east-1.amazonaws.com
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y nginx python3 openssl
+apt-get -o DPkg::Lock::Timeout=600 update
+apt-get -o DPkg::Lock::Timeout=600 install -y nginx python3 openssl
 
 # 關掉自動更新：12/15 實驗一跑到一半，unattended-upgrades 更新 libc 時重啟了 nginx，
 # 重啟那一刻 DNS 查不到 S3，nginx 啟動失敗，整輪請求都被拒絕

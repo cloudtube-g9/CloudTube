@@ -8,8 +8,8 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 OWNER=${SUDO_USER:-ubuntu}
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y ffmpeg git curl
+apt-get -o DPkg::Lock::Timeout=600 update
+apt-get -o DPkg::Lock::Timeout=600 install -y ffmpeg git curl
 # 關掉自動更新，免得實驗跑到一半在背景裝套件、重啟服務（見 nginx/install.sh）
 systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer || true
 
