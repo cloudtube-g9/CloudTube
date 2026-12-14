@@ -44,7 +44,7 @@ infra/scripts/deploy.sh
 
 依序建立或更新 network、data、compute 三個 stack，從空帳號約 10 分鐘（已有 AMI 時約 7 分鐘）。完成時會印出網址，例如 `https://cloudtube-alb-xxxx.us-east-1.elb.amazonaws.com/`。憑證是自簽的，瀏覽器第一次會出現警告，按繼續前往即可。
 
-- 預設使用最新的 `cloudtube-base-*` AMI 和最新上傳的程式版本。帳號裡還沒有 AMI 時會先自動建一個，還沒有程式版本時會先打包目前的 HEAD，所以全新帳號第一次會比較久。
+- 預設使用最新的 `cloudtube-base-*` AMI 和本機目前 HEAD 的程式。帳號裡還沒有 AMI 時會先自動建一個，HEAD 還沒上傳時會先打包，所以要先 commit。全新帳號第一次會比較久。
 - 要指定版本：`deploy.sh ami-xxxx releases/abc1234.tar.gz`
 - demo 想快點看到 Worker 擴展：`CHUNK_SECONDS=30 infra/scripts/deploy.sh`，影片切得更細，排隊數衝得更高。之後不帶這個變數會沿用 30，要改回請帶 `CHUNK_SECONDS=120`。
 - 可以重複執行，沒有變動的 stack 會直接跳過。

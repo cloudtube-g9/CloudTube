@@ -3,7 +3,7 @@ set -euo pipefail
 # Build the whole platform, or bring it up to date (SPEC OPS-01). Safe to
 # rerun: a stack with no changes is left alone.
 # Usage: infra/scripts/deploy.sh [AmiId] [ReleaseKey]
-#   Both default to the newest cloudtube-base-* image and releases/ file.
+#   Defaults: the newest cloudtube-base-* image and the release of HEAD.
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$(dirname "$0")/lib.sh"
 cd "$REPO_ROOT"
@@ -92,13 +92,12 @@ if [ -z "$AMI_ID" ]; then
   fi
 fi
 if [ -z "$RELEASE_KEY" ]; then
-  # The backticks are JMESPath, not shell. An empty prefix has no Contents.
-  # shellcheck disable=SC2016
-  RELEASE_KEY=$(aws s3api list-objects-v2 --bucket "$ARTIFACTS_BUCKET" --prefix releases/ \
-    --query 'sort_by(Contents || `[]`, &LastModified)[-1].Key' --output text)
-  if [ "$RELEASE_KEY" = None ]; then
-    log "no release uploaded yet; packaging HEAD"
-    RELEASE_KEY=$("$REPO_ROOT/infra/scripts/release.sh" | tail -n 1)
+  # Deploy the commit that is checked out. Package it first if it was never
+  # uploaded; release.sh refuses uncommitted changes, and so does this.
+  RELEASE_KEY="releases/$(git rev-parse --short HEAD).tar.gz"
+  if ! aws s3api head-object --bucket "$ARTIFACTS_BUCKET" --key "$RELEASE_KEY" >/dev/null 2>&1; then
+    log "$RELEASE_KEY not uploaded yet; packaging HEAD"
+    UPLOAD_ONLY=1 "$REPO_ROOT/infra/scripts/release.sh" >/dev/null
   fi
 fi
 log "image $AMI_ID, release $RELEASE_KEY"

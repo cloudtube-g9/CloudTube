@@ -545,7 +545,7 @@ Target tracking 自動建立的警報（2026-12-13 從 CloudWatch 讀出，AWS �
 | OPS-01.4 | 讀取 ALB DNS 名稱，產生自簽憑證並匯入 ACM。已存在且 CN 相符就略過 | 重複執行時 ACM 中只有一張 cloudtube 憑證 |
 | OPS-01.5 | 部署 `cloudtube-data` | stack 狀態為完成 |
 | OPS-01.6 | 部署 `cloudtube-compute`，傳入 `AmiId`、`ReleaseKey`、`CertificateArn`、`FlaskSecretKey` | stack 狀態為完成 |
-| OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`，一個都沒有就執行 `build-ami.sh` 建立。`ReleaseKey` 未指定時，取 `releases/` 中最新的檔案，一個都沒有就執行 `release.sh` 打包 HEAD | 不帶參數執行時使用最新版本 |
+| OPS-01.7 | `AmiId` 未指定時，取名稱最新的 `cloudtube-base-*`，一個都沒有就執行 `build-ami.sh` 建立。`ReleaseKey` 未指定時，用目前 HEAD 的 `releases/<commit>.tar.gz`，還沒上傳就執行 `release.sh` 打包（只上傳，不另外換版） | 不帶參數執行時，機器跑的是本機 HEAD 的程式 |
 | OPS-01.8 | 每一步用 `aws cloudformation deploy`，可以重複執行 | 立即再執行一次，所有 stack 回報沒有變更 |
 | OPS-01.9 | 開頭先確認 `AWSServiceRoleForAutoScaling` 存在，不存在就建立。新帳號第一次建立 ASG 時，剛建好的角色還沒同步，會出現 `ServiceLinkedRoleFailure`（2026-12-03 實測） | 在新帳號第一次部署成功 |
 | OPS-01.10 | 從空帳號一次建好整個環境 | 在沒有任何 cloudtube 資源的 Learner Lab 帳號執行，結束後 LB-04.5 的驗收通過。2026-12-13 實測：7 分鐘完成 |

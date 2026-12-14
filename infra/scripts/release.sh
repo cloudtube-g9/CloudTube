@@ -2,7 +2,8 @@
 set -euo pipefail
 # Package the committed code and upload it (SPEC DEP-01, OPS-02). If the
 # cloudtube-compute stack already takes a ReleaseKey, roll it out to the
-# machines too. The last line of stdout is the release key.
+# machines too, unless UPLOAD_ONLY=1 (deploy.sh rolls it out itself).
+# The last line of stdout is the release key.
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$(dirname "$0")/lib.sh"
 cd "$REPO_ROOT"
@@ -31,7 +32,7 @@ log "uploaded s3://$ARTIFACTS_BUCKET/$KEY"
 # OPS-02.2, 02.3: swap only ReleaseKey and keep every other parameter.
 # The week 1 compute stack has no ReleaseKey, so then stop after the upload.
 CURRENT=""
-if stack_exists cloudtube-compute; then
+if [ -z "${UPLOAD_ONLY:-}" ] && stack_exists cloudtube-compute; then
   CURRENT=$(aws cloudformation describe-stacks --stack-name cloudtube-compute \
     --query "Stacks[0].Parameters[?ParameterKey=='ReleaseKey'].ParameterValue" --output text)
 fi
@@ -58,7 +59,7 @@ elif [ -n "$CURRENT" ]; then
     die "the rollout did not complete"
   fi
 else
-  log "no cloudtube-compute stack with a ReleaseKey yet; uploaded only"
+  log "uploaded only; nothing rolled out"
 fi
 
 echo "$KEY"
