@@ -66,7 +66,7 @@ if [ "$ALL" -eq 1 ]; then
     snaps=$(aws ec2 describe-images --image-ids "$ami" \
       --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text)
     log "deleting image $ami"
-    aws ec2 deregister-image --image-id "$ami"
+    aws ec2 deregister-image --image-id "$ami" >/dev/null
     for snap in $snaps; do
       aws ec2 delete-snapshot --snapshot-id "$snap"
     done
