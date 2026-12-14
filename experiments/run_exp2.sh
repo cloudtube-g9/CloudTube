@@ -80,8 +80,10 @@ run() {  # $1=人數 $2=模式 $3=台數
   echo "$run,start,$(date +%s)" >>"$RAW/${TAG}_runs.csv"
   local env="EXP_RUN=$run EXP_SEED=$SEED EXP_ROUTER=$ROUTER"
   for ip in "${LOADGEN[@]}"; do
-    # 上一輪的 worker 若還沒結束先停掉，免得連到這一輪的 master
-    "${SSH[@]}" "ubuntu@$ip" "pkill -f '[l]ocust.*--worker' || true; cd ~/CloudTube/experiments && $env PATH=\$HOME/.local/bin:\$PATH \
+    # 上一輪的 worker 若還沒結束先停掉，免得連到這一輪的 master。
+    # 要和下面的啟動分開送：同一行的話，pkill 會比對到這行指令自己，連自己一起砍掉
+    "${SSH[@]}" "ubuntu@$ip" "pkill -f '[l]ocust.*--worker'" || true
+    "${SSH[@]}" "ubuntu@$ip" "cd ~/CloudTube/experiments && $env PATH=\$HOME/.local/bin:\$PATH \
       nohup uv run locust -f locustfile.py --worker --master-host $MASTER \
       >/tmp/locust-worker.log 2>&1 </dev/null &"
   done
