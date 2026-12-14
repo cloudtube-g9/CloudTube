@@ -9,6 +9,8 @@
 --host 決定觀眾向誰要片段：
   單純 S3：    --host https://BUCKET.s3.us-east-1.amazonaws.com
   S3 + 快取：  --host https://NGINX_IP
+實驗二設定 EXP_ROUTER（路由 API 的網址，見 router.py）：每次開始看一部影片前先問路由 API，
+這 10 段都向它指定的快取或 S3 要。路由 API 沒回應時改向 --host 要（--host 設成 S3）。
 
 每一段寫一行到 CSV（experiments/results/raw/{EXP_RUN}_{主機名}_{pid}.csv）：
   ts       送出請求的 unix 時間
@@ -16,14 +18,15 @@
   user     觀眾編號（同一個 EXP_SEED 下，同編號的觀眾點播順序永遠相同）
   video    影片編號 1〜50（1 最熱門）
   seg      段號 0〜9
-  target   向誰要的（host）
+  target   向誰要的（快取或 S3 的網址）
   status   HTTP 狀態碼，連線失敗為 0
   bytes    收到的位元組數
   dl_ms    送出請求到該段下載完成的毫秒數
   cache    nginx 的 X-Cache-Status（HIT / MISS / ...），直接讀 S3 時為 "-"
   error    錯誤訊息，成功時為空
 
-環境變數：EXP_RUN（這一輪的名字，預設 test）、EXP_SEED（預設 42）、EXP_OUT（輸出資料夾）。
+環境變數：EXP_RUN（這一輪的名字，預設 test）、EXP_SEED（預設 42）、EXP_OUT（輸出資料夾）、
+EXP_ROUTER（實驗二的路由 API，不設就不用）。
 """
 
 import csv
@@ -47,6 +50,7 @@ from locust.runners import MasterRunner, WorkerRunner
 
 RUN = os.environ.get("EXP_RUN", "test")
 SEED = int(os.environ.get("EXP_SEED", "42"))
+ROUTER = os.environ.get("EXP_ROUTER", "").rstrip("/")
 OUT_DIR = Path(os.environ.get("EXP_OUT", Path(__file__).parent / "results" / "raw"))
 FIELDS = [
     "ts", "run", "user", "video", "seg", "target", "status", "bytes", "dl_ms", "cache", "error",
@@ -102,17 +106,29 @@ class Viewer(FastHttpUser):
     def watch(self):
         video = PICKER.pick(self.rng)
         started = time.monotonic()
+        base = self.route(video) if ROUTER else self.host
         for seg in range(SEGMENTS_PER_VIEW):
             delay = started + seg * SEGMENT_SECONDS - time.monotonic()
             if delay > 0:
                 gevent.sleep(delay)
-            self.fetch(video, seg)
+            self.fetch(base, video, seg)
 
-    def fetch(self, video: int, seg: int):
+    def route(self, video: int) -> str:
+        """問路由 API 這次觀看要去哪裡；不計入下載時間。"""
+        with self.client.get(
+            f"{ROUTER}/route?video={video}", name="route", catch_response=True
+        ) as resp:
+            try:
+                return resp.json()["target"].rstrip("/")
+            except Exception as e:
+                resp.failure(f"路由 API 失敗：{e}")
+                return self.host
+
+    def fetch(self, base: str, video: int, seg: int):
         ts = time.time()
         t0 = time.perf_counter()
         with self.client.get(
-            "/" + segment_key(video, seg), name="segment", catch_response=True
+            f"{base}/{segment_key(video, seg)}", name="segment", catch_response=True
         ) as resp:
             dl_ms = (time.perf_counter() - t0) * 1000
             body = resp.content or b""
@@ -124,6 +140,6 @@ class Viewer(FastHttpUser):
                 resp.failure(error)
         if "writer" in _log:
             _log["writer"].writerow(
-                [f"{ts:.3f}", RUN, self.user_id, video, seg, self.host, status, len(body),
+                [f"{ts:.3f}", RUN, self.user_id, video, seg, base, status, len(body),
                  f"{dl_ms:.1f}", cache, error]
             )  # fmt: skip
