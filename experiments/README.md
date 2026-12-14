@@ -21,6 +21,9 @@
 | `loadgen/install.sh` | 把 EC2 裝成壓測機：ffmpeg、uv、Locust | 壓測機 |
 | `locustfile.py` | 觀眾模擬，每段寫一行 CSV 到 `results/raw/` | 壓測機 |
 | `run_exp1.sh` | 實驗一：S3、nginx 50 / 100 / 200 段，各 10 分鐘交錯跑 | 壓測機 |
+| `router.py` | 實驗二的路由 API：決定每次觀看去哪台快取或 S3 | exp-loadgen-1 |
+| `run_exp2.sh` | 實驗二：1〜3 台快取 × 50〜400 人 × 三種分法，共 30 輪 | exp-loadgen-1 |
+| `setup_exp2_ec2.sh` | 實驗二多開 2 台 nginx、2 台壓測機，更新 bucket policy | CloudShell |
 
 `results/raw/` 不進 git（見 `.gitignore`），整理後的摘要 CSV 與圖再放進 `results/`。
 
@@ -135,6 +138,54 @@ scp -i $env:USERPROFILE\.ssh\cloudtube-lab.pem -r ubuntu@LOADGEN公開IP:CloudTu
 不用時把兩台 EC2 **停止**，不要終止（影片在壓測機硬碟上，nginx 設定也在）。Elastic IP 留著，
 重開後 IP 不變，bucket policy 不用改。Learner Lab 按 End Lab 時機器會被停止，下次 Start Lab 後
 確認 EC2 Console（us-west-2）裡兩台是「執行中」，沒有的話手動啟動。
+
+## 實驗二：快取台數與觀眾人數
+
+觀眾按下播放時先問 `router.py`（路由 API）這次觀看去哪裡，分法有三種：
+
+| 分法 | 怎麼分 |
+|---|---|
+| `none` | 全部讀 S3（基準） |
+| `random` | 平均分：隨機分到任一台快取 |
+| `video` | 依影片分：第 v 部影片固定去第 (v−1) mod N 台，熱門影片平均分散到各台 |
+
+分到的那台「過去 60 秒內分到的觀看數」達到上限時（每台 300 Mbps ÷ 每人約 3.1 Mbps ≈ 96 人），
+這次觀看改讀 S3。每台 nginx 用 `exp-bwlimit` 真的把送出頻寬限制在 300 Mbps。
+
+`run_exp2.sh` 共 30 輪（5 種人數 × none、1 台、2 台 × 2 種、3 台 × 2 種），每輪 10 分鐘、約 5.5 小時，
+分 `PART=1`、`PART=2` 兩次跑。Locust 以 master / worker 分散在 3 台壓測機，master 和路由 API
+在 exp-loadgen-1 上。
+
+### 建環境
+
+1. CloudShell 上傳 `experiments/setup_exp2_ec2.sh`（和 `setup_bucket.sh` 放同一個資料夾），執行：
+
+   ```bash
+   bash setup_exp2_ec2.sh
+   ```
+
+   會多開 `exp-nginx-2`、`exp-nginx-3`、`exp-loadgen-2`、`exp-loadgen-3`，讓 `exp-sg` 內所有 TCP 互通
+   （Locust 5557、路由 API 8080），並把所有實驗機器的公開 IP 寫進 bucket policy。
+   Learner Lab 每區最多 5 個 Elastic IP，新的 4 台沒有固定 IP：**每次開機後**都要跑
+   `REFRESH_ONLY=1 bash setup_exp2_ec2.sh` 更新 bucket policy，否則它們讀不到 S3。
+2. 自己的電腦安裝新機器（逗號分隔，壓測機第一台放 exp-loadgen-1）：
+
+   ```powershell
+   .\experiments\deploy.ps1 -Nginx IP1,IP2,IP3 -Loadgen IP1,IP2,IP3 -Bucket cloudtube-exp-帳號ID
+   ```
+
+### 執行（exp-loadgen-1）
+
+```bash
+cd ~/CloudTube
+export S3_URL=https://cloudtube-exp-帳號ID.s3.us-east-1.amazonaws.com SEG_BYTES=第3步的數字
+export NGINX_IPS="nginx私有IP1 nginx私有IP2 nginx私有IP3" LOADGEN_IPS="loadgen私有IP1 loadgen私有IP2 loadgen私有IP3"
+DURATION=1m USERS_LIST=100 TAG=trial2 bash experiments/run_exp2.sh   # 試跑：100 人的 6 輪各 1 分鐘
+PART=1 TAG=exp2 nohup bash experiments/run_exp2.sh > ~/exp2_part1.log 2>&1 &
+```
+
+第二次（另一個 Lab 時段）把 `PART=1` 改成 `PART=2`，`TAG` 維持 `exp2`，結果檔名就接得起來。
+每輪多一份 `_router_stats.json`（各台與 S3 分到幾次觀看）；逐段紀錄的 `target` 欄就是「分到哪裡」。
 
 ## 本機開發
 
