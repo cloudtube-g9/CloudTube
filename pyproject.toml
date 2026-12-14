@@ -43,6 +43,6 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
-# web/tests 與 worker/tests 都不放 __init__.py，用 importlib 模式避免同名衝突
-testpaths = ["web/tests", "worker/tests"]
+# web/tests、worker/tests、experiments/tests 都不放 __init__.py，用 importlib 模式避免同名衝突
+testpaths = ["web/tests", "worker/tests", "experiments/tests"]
 addopts = "--import-mode=importlib"
