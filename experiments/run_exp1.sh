@@ -31,9 +31,11 @@ run() {  # $1=組別 $2=host
   local run="${TAG}_$1"
   echo "== $(date +%T) 開始 $run（$2）"
   echo "$run,start,$(date +%s)" >>"$RAW/${TAG}_runs.csv"
+  # 有請求失敗時 Locust 回傳 1；照樣跑下一輪，失敗數看 CSV 的 error 欄
   EXP_RUN=$run EXP_SEED=$SEED uv run locust -f locustfile.py --headless \
     -u "$USERS" -r "$USERS" -t "$DURATION" --host "$2" \
-    --stop-timeout 10 --only-summary --csv "$RAW/$run"
+    --stop-timeout 10 --only-summary --csv "$RAW/$run" ||
+    echo "== 警告：$run 有請求失敗，看 $RAW/${run}_failures.csv"
   echo "$run,end,$(date +%s)" >>"$RAW/${TAG}_runs.csv"
 }
 

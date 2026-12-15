@@ -187,6 +187,17 @@ PART=1 TAG=exp2 nohup bash experiments/run_exp2.sh > ~/exp2_part1.log 2>&1 &
 第二次（另一個 Lab 時段）把 `PART=1` 改成 `PART=2`，`TAG` 維持 `exp2`，結果檔名就接得起來。
 每輪多一份 `_router_stats.json`（各台與 S3 分到幾次觀看）；逐段紀錄的 `target` 欄就是「分到哪裡」。
 
+## 結果整理（自己的電腦）
+
+原始紀錄放在 `experiments/results/raw/`（不進 git），然後：
+
+```bash
+uv run python experiments/export_exp1.py     # 實驗一轉成 C 約定的格式 → results/exp1/
+uv run python experiments/analyze_exp2.py    # 實驗二的彙整、成本、圖表 → results/exp2/
+```
+
+實驗二的結論寫在 [results/exp2/README.md](results/exp2/README.md)。圖表用微軟正黑體，要在 Windows 上產生。
+
 ## 本機開發
 
 ```bash

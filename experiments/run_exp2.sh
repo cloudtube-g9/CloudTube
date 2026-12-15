@@ -54,6 +54,8 @@ case $PART in
   all) ;;
   *) echo "PART 要是 1、2 或 all" >&2; exit 1 ;;
 esac
+# SKIP、MAX：只跑這部分的一段（例如 Lab 時間不夠時 MAX=13，剩下的下次用 SKIP=13 補）
+ROUNDS=("${ROUNDS[@]:${SKIP:-0}:${MAX:-999}}")
 echo "== 共 ${#ROUNDS[@]} 輪，每輪 $DURATION"
 
 echo "== 設定 nginx 頻寬上限 $LIMIT"
@@ -62,7 +64,10 @@ for ip in "${NGINX[@]}"; do "${SSH[@]}" "ubuntu@$ip" sudo exp-bwlimit "$LIMIT"; 
 echo "== 啟動路由 API"
 pkill -f "flask --app router.py" 2>/dev/null || true
 caches=$(printf 'https://%s,' "${NGINX[@]}")
-(CACHES=${caches%,} S3_URL=$S3_URL LIMIT_MBPS=${LIMIT%mbit} \
+# 每台能服務幾人：頻寬上限 ÷ 每位觀眾的實際位元率（用實際的平均片段大小，300 Mbps 約 96 人）
+CAPACITY=$(( ${LIMIT%mbit} * 1000000 * 6 / (SEG_BYTES * 8) ))
+echo "== 每台快取上限 $CAPACITY 人"
+(CACHES=${caches%,} S3_URL=$S3_URL CAPACITY=$CAPACITY \
   nohup uv run flask --app router.py run --host 0.0.0.0 --port $ROUTER_PORT \
   >"$RAW/${TAG}_router.log" 2>&1 &)
 for _ in $(seq 30); do curl -sf "http://localhost:$ROUTER_PORT/stats" >/dev/null && break; sleep 1; done
@@ -78,14 +83,18 @@ run() {  # $1=人數 $2=模式 $3=台數
   echo "$run,start,$(date +%s)" >>"$RAW/${TAG}_runs.csv"
   local env="EXP_RUN=$run EXP_SEED=$SEED EXP_ROUTER=$ROUTER"
   for ip in "${LOADGEN[@]}"; do
-    # 上一輪的 worker 若還沒結束先停掉，免得連到這一輪的 master
-    "${SSH[@]}" "ubuntu@$ip" "pkill -f '[l]ocust.*--worker' || true; cd ~/CloudTube/experiments && $env PATH=\$HOME/.local/bin:\$PATH \
+    # 上一輪的 worker 若還沒結束先停掉，免得連到這一輪的 master。
+    # 要和下面的啟動分開送：同一行的話，pkill 會比對到這行指令自己，連自己一起砍掉
+    "${SSH[@]}" "ubuntu@$ip" "pkill -f '[l]ocust.*--worker'" || true
+    # 只把 worker 放到背景、輸出全部導走，SSH 才會馬上回來（不然會等 worker 結束，而 worker 在等 master）
+    "${SSH[@]}" -n "ubuntu@$ip" "cd ~/CloudTube/experiments && { $env PATH=\$HOME/.local/bin:\$PATH \
       nohup uv run locust -f locustfile.py --worker --master-host $MASTER \
-      >/tmp/locust-worker.log 2>&1 </dev/null &"
+      >/tmp/locust-worker.log 2>&1 </dev/null & }"
   done
   env EXP_RUN="$run" EXP_SEED="$SEED" EXP_ROUTER="$ROUTER" uv run locust -f locustfile.py \
     --master --headless --expect-workers ${#LOADGEN[@]} -u "$users" -r "$users" -t "$DURATION" \
-    --host "$S3_URL" --stop-timeout 10 --only-summary --csv "$RAW/$run"
+    --host "$S3_URL" --stop-timeout 10 --only-summary --csv "$RAW/$run" ||
+    echo "== 警告：$run 有請求失敗，看 $RAW/${run}_failures.csv"
   echo "$run,end,$(date +%s)" >>"$RAW/${TAG}_runs.csv"
   curl -sf "http://localhost:$ROUTER_PORT/stats" >"$RAW/${run}_router_stats.json" || true
 }
@@ -101,10 +110,19 @@ done
 pkill -f "flask --app router.py" 2>/dev/null || true
 for ip in "${NGINX[@]}"; do "${SSH[@]}" "ubuntu@$ip" sudo exp-bwlimit off >/dev/null; done
 echo "== 收集各台的紀錄"
+# 等 worker 都結束、紀錄寫進檔案再複製，不然最後一輪會收到空檔
+for ip in "${LOADGEN[@]}"; do
+  for _ in $(seq 30); do
+    "${SSH[@]}" -n "ubuntu@$ip" "pgrep -f '[l]ocust.*--worker' >/dev/null" || break
+    sleep 2
+  done
+done
 for ip in "${LOADGEN[@]:1}"; do
   scp -q -o BatchMode=yes "ubuntu@$ip:CloudTube/experiments/$RAW/${TAG}_*" "$RAW/" || true
 done
 for i in "${!NGINX[@]}"; do
   scp -q -o BatchMode=yes "ubuntu@${NGINX[$i]}:/var/log/exp-netmon.csv" "$RAW/${TAG}_netmon_nginx$i.csv" || true
+  mkdir -p "$RAW/${TAG}_nginx$i"
+  scp -q -o BatchMode=yes "ubuntu@${NGINX[$i]}:/var/log/nginx/exp_access.log*" "$RAW/${TAG}_nginx$i/" || true
 done
 echo "== 完成，結果在 experiments/$RAW/${TAG}_*"

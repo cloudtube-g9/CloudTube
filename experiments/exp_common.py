@@ -1,7 +1,7 @@
 """實驗一、二共用的設定與觀眾行為。
 
 數值都照 docs/proposal.pdf 第 5 節：50 部影片、每段 6 秒、每次觀看 10 段（60 秒）、
-Zipf α = 0.8 選片、每人在 0〜6 秒內隨機開始。
+Zipf α = 0.8 選片。開始時間依 docs/decisions.md D5 改為 0〜60 秒內隨機（提案是 0〜6 秒）。
 """
 
 import bisect
@@ -14,7 +14,8 @@ SEGMENT_SECONDS = 6
 SEGMENTS_PER_VIDEO = VIDEO_SECONDS // SEGMENT_SECONDS
 SEGMENTS_PER_VIEW = 10
 ZIPF_ALPHA = 0.8
-START_JITTER_SECONDS = 6.0
+# 一次觀看的長度：讓觀眾的段號錯開，不會全部同步換片（D5）
+START_JITTER_SECONDS = 60.0
 BITRATE_BPS = 3_000_000
 SEGMENT_BYTES = BITRATE_BPS * SEGMENT_SECONDS // 8  # 2,250,000 bytes（約 2.25 MB）
 

@@ -16,8 +16,23 @@ S3_HOST=$BUCKET.s3.us-east-1.amazonaws.com
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y nginx python3 openssl
+apt-get -o DPkg::Lock::Timeout=600 update
+apt-get -o DPkg::Lock::Timeout=600 install -y nginx python3 openssl
+
+# 關掉自動更新：12/15 實驗一跑到一半，unattended-upgrades 更新 libc 時重啟了 nginx，
+# 重啟那一刻 DNS 查不到 S3，nginx 啟動失敗，整輪請求都被拒絕
+systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer || true
+
+# nginx 意外停掉時 5 秒後自動重啟（啟動時查不到 S3 也會一直重試）
+mkdir -p /etc/systemd/system/nginx.service.d
+cat >/etc/systemd/system/nginx.service.d/restart.conf <<'EOF'
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+Restart=on-failure
+RestartSec=5
+EOF
 
 # 觀眾到 nginx 走 HTTPS，用自簽憑證（壓測機不驗證憑證）
 if [ ! -f /etc/nginx/exp.crt ]; then
