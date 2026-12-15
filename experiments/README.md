@@ -192,7 +192,7 @@ PART=1 TAG=exp2 nohup bash experiments/run_exp2.sh > ~/exp2_part1.log 2>&1 &
 原始紀錄放在 `experiments/results/raw/`（不進 git），然後：
 
 ```bash
-uv run python experiments/export_exp1.py     # 實驗一轉成 C 約定的格式 → results/raw/exp1_for_c/
+uv run python experiments/export_exp1.py     # 實驗一轉成 C 約定的格式 → results/exp1/
 uv run python experiments/analyze_exp2.py    # 實驗二的彙整、成本、圖表 → results/exp2/
 ```
 

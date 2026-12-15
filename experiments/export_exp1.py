@@ -1,7 +1,7 @@
 """把實驗一的原始紀錄轉成 worker/docs/design.md 第 10.1 節約定的格式，交給 C 畫圖。
 
 uv run python experiments/export_exp1.py            # 讀 results/raw/exp1_d5_*
-輸出到 results/raw/exp1_for_c/（原始紀錄不進 git）：
+輸出到 results/exp1/（進 git，C 直接取用）：
   exp1_requests.csv   每個片段請求一列
   exp1_bandwidth.csv  nginx 每 10 秒的平均送出頻寬
   exp1_runs.csv       每輪的起訖時間與 nginx 使用時數
@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pandas as pd
 
-RAW = Path(__file__).parent / "results" / "raw"
+RESULTS = Path(__file__).parent / "results"
+RAW = RESULTS / "raw"
 # 原始紀錄的組名 → (run_id, group, cache_mb)，順序就是實際執行順序
 GROUPS = {
     "s3": ("r01", "s3", 0),
@@ -71,7 +72,7 @@ def main() -> None:
             nginx_hours = round((end - start) / 3600, 4)
         runs.append((run_id, group, cache_mb, start, end, nginx_hours))
 
-    out = RAW / "exp1_for_c"
+    out = RESULTS / "exp1"
     out.mkdir(exist_ok=True)
     columns = ["run_id", "group", "cache_mb", "ts_start", "ts_end", "nginx_hours"]
     for name, table in {
@@ -79,7 +80,7 @@ def main() -> None:
         "bandwidth": pd.concat(bandwidth),
         "runs": pd.DataFrame(runs, columns=columns),
     }.items():
-        table.to_csv(out / f"exp1_{name}.csv", index=False)
+        table.to_csv(out / f"exp1_{name}.csv", index=False, lineterminator="\n")
         print(f"{out / f'exp1_{name}.csv'}：{len(table)} 列")
 
 
