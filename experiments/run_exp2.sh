@@ -110,10 +110,19 @@ done
 pkill -f "flask --app router.py" 2>/dev/null || true
 for ip in "${NGINX[@]}"; do "${SSH[@]}" "ubuntu@$ip" sudo exp-bwlimit off >/dev/null; done
 echo "== 收集各台的紀錄"
+# 等 worker 都結束、紀錄寫進檔案再複製，不然最後一輪會收到空檔
+for ip in "${LOADGEN[@]}"; do
+  for _ in $(seq 30); do
+    "${SSH[@]}" -n "ubuntu@$ip" "pgrep -f '[l]ocust.*--worker' >/dev/null" || break
+    sleep 2
+  done
+done
 for ip in "${LOADGEN[@]:1}"; do
   scp -q -o BatchMode=yes "ubuntu@$ip:CloudTube/experiments/$RAW/${TAG}_*" "$RAW/" || true
 done
 for i in "${!NGINX[@]}"; do
   scp -q -o BatchMode=yes "ubuntu@${NGINX[$i]}:/var/log/exp-netmon.csv" "$RAW/${TAG}_netmon_nginx$i.csv" || true
+  mkdir -p "$RAW/${TAG}_nginx$i"
+  scp -q -o BatchMode=yes "ubuntu@${NGINX[$i]}:/var/log/nginx/exp_access.log*" "$RAW/${TAG}_nginx$i/" || true
 done
 echo "== 完成，結果在 experiments/$RAW/${TAG}_*"
