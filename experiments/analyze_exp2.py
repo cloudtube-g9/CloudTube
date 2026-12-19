@@ -360,10 +360,10 @@ def main() -> None:
     note = "steady state (last 5 minutes of each run)"
     plot_latency(
         summary,
-        "mean_ms",
-        "Direct S3 is fastest; caches slow down as viewers increase",
-        f"Mean download time, {note}",
-        "fig1_mean_latency.png",
+        "p50_ms",
+        "Video-based routing can beat S3 with few viewers; S3 wins under load",
+        f"Median download time, {note}",
+        "fig1_median_latency.png",
     )
     plot_latency(
         summary,
