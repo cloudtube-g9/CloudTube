@@ -196,7 +196,7 @@ uv run python experiments/export_exp1.py     # 實驗一轉成 C 約定的格式
 uv run python experiments/analyze_exp2.py    # 實驗二的彙整、成本、圖表 → results/exp2/
 ```
 
-實驗二的結論寫在 [results/exp2/README.md](results/exp2/README.md)。圖表用微軟正黑體，要在 Windows 上產生。
+實驗二的結論寫在 [results/exp2/README.md](results/exp2/README.md)。圖表文字是英文，用 Segoe UI 字型，建議在 Windows 上產生。
 
 ## 本機開發
 

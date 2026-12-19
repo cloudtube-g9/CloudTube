@@ -33,7 +33,11 @@ PRICE_CROSS_REGION_GB = 0.02  # us-east-1 → us-west-2
 GB = 2**30
 
 BLUE, ORANGE, AQUA, YELLOW, VIOLET = "#257de0", "#f47230", "#00b894", "#f2a600", "#6a4ce2"
-MODE_STYLE = {"none": ("不用快取", BLUE), "random": ("平均分", ORANGE), "video": ("依影片分", AQUA)}
+MODE_STYLE = {
+    "none": ("Direct S3", BLUE),
+    "random": ("Even routing", ORANGE),
+    "video": ("Video-based routing", AQUA),
+}
 INK, INK_2, GRID = "#191919", "#666666", "#e4e4e4"
 
 
@@ -134,7 +138,7 @@ def load() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 def style() -> None:
     plt.rcParams.update(
         {
-            "font.family": ["Microsoft JhengHei"],
+            "font.family": ["Segoe UI", "DejaVu Sans"],
             "font.size": 13,
             "axes.edgecolor": GRID,
             "axes.labelcolor": INK_2,
@@ -179,11 +183,13 @@ def plot_latency(summary, metric: str, title: str, subtitle: str, filename: str)
             label, color = MODE_STYLE[mode]
             data = pick(summary, mode, 0 if mode == "none" else caches)
             ax.plot(data["users"], data[metric], marker="o", color=color, label=label)
-        ax.set_title(f"{caches} 台快取" + ("（兩種分法相同）" if caches == 1 else ""), fontsize=14)
+        ax.set_title(
+            "1 cache (same for both routings)" if caches == 1 else f"{caches} caches", fontsize=14
+        )
         ax.set_xticks(USERS)
-        ax.set_xlabel("觀眾人數")
+        ax.set_xlabel("Viewers")
     axes[0].set_ylim(0, summary[metric].max() * 1.08)
-    axes[0].set_ylabel("下載一段的時間（毫秒）")
+    axes[0].set_ylabel("Segment download time (ms)")
     handles, labels = axes[1].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False)
     finish(fig, title, subtitle, filename, bottom=0.2)
@@ -207,18 +213,18 @@ def plot_hit_rate(summary) -> None:
                 textcoords="offset points",
                 ha="center",
             )
-        ax.set_title(f"{users} 人", fontsize=14)
+        ax.set_title(f"{users} viewers", fontsize=14)
         ax.set_xticks([1, 2, 3])
         ax.set_xlim(0.7, 3.4)
         ax.set_ylim(0, 100)
-        ax.set_xlabel("快取台數")
-    axes[0].set_ylabel("快取命中率（%）")
+        ax.set_xlabel("Caches")
+    axes[0].set_ylabel("Cache hit rate (%)")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=2, frameon=False)
     finish(
         fig,
-        "加快取台數，只有「依影片分」的命中率會提高",
-        "平均分時每台存一樣的熱門影片，空間沒有真的變大；依影片分時每台存不同的影片",
+        "More caches raise the hit rate only with video-based routing",
+        "Even routing repeats popular videos on every cache; video-based routing does not",
         "fig2_hit_rate.png",
         bottom=0.2,
     )
@@ -228,8 +234,8 @@ def plot_s3_share(summary) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(13, 6), sharey=True)
     blues = {1: "#84b9f3", 2: "#257de0", 3: "#0e3d7e"}
     panels = [
-        ("routed_to_s3_pct", "分流時改讀 S3 的請求"),
-        ("served_by_s3_pct", "最後由 S3 提供的請求（加上快取未命中）"),
+        ("routed_to_s3_pct", "Requests routed to S3"),
+        ("served_by_s3_pct", "Requests served by S3 (including cache misses)"),
     ]
     for ax, (metric, title) in zip(axes, panels, strict=True):
         for caches, color in blues.items():
@@ -239,7 +245,7 @@ def plot_s3_share(summary) -> None:
                 data[metric],
                 marker="o",
                 color=color,
-                label=f"{caches} 台快取",
+                label=f"{caches} cache" + ("s" if caches > 1 else ""),
                 clip_on=False,
                 zorder=3,
             )
@@ -254,14 +260,14 @@ def plot_s3_share(summary) -> None:
         ax.set_xticks(USERS)
         ax.set_xlim(35, 430)
         ax.set_ylim(0, 100)
-        ax.set_xlabel("觀眾人數")
-    axes[0].set_ylabel("佔全部請求的比例（%）")
+        ax.set_xlabel("Viewers")
+    axes[0].set_ylabel("Share of all requests (%)")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False)
     finish(
         fig,
-        "人數超過快取上限後，多出來的觀眾改讀 S3",
-        "依影片分；每台上限 96 人。不用快取時兩者都是 100%",
+        "Viewers beyond the cache limit are sent to S3",
+        "Video-based routing, limit of 96 viewers per cache. Without caches, both are 100%",
         "fig3_s3_share.png",
         bottom=0.2,
     )
@@ -271,39 +277,42 @@ def plot_saturation(nodes, direct_ms: float) -> None:
     fig, ax = plt.subplots(figsize=(13, 6))
     ax.scatter(nodes["mbps"], nodes["hit_ms"], s=90, color=BLUE, edgecolor="white", linewidth=1.5)
     ax.axvline(CAP_MBPS, color=INK_2, lw=1.5, ls=(0, (6, 4)))
-    ax.text(CAP_MBPS - 4, 1200, f"頻寬上限 {CAP_MBPS} Mbps", ha="right", color=INK_2)
+    ax.text(CAP_MBPS - 4, 1200, f"{CAP_MBPS} Mbps cap", ha="right", color=INK_2)
     ax.axhline(direct_ms, color=INK_2, lw=1.5, ls=(0, (6, 4)))
-    ax.text(2, direct_ms + 18, f"400 人直接讀 S3 的平均 {direct_ms:.0f} ms", color=INK_2)
+    ax.text(2, direct_ms + 18, f"Direct S3 mean at 400 viewers: {direct_ms:.0f} ms", color=INK_2)
     ax.set_xlim(0, 315)
     ax.set_ylim(0, 1300)
-    ax.set_xlabel("這台快取平均送出的流量（Mbps）")
-    ax.set_ylabel("命中時的平均下載時間（毫秒）")
+    ax.set_xlabel("Average traffic sent by the cache (Mbps)")
+    ax.set_ylabel("Mean download time of cache hits (ms)")
     finish(
         fig,
-        "快取的頻寬快用滿時，連命中的片段都變慢",
-        "每個點是一輪裡的一台快取，只算命中的請求",
+        "Cache hits also slow down when bandwidth is nearly full",
+        "Each dot is one cache in one run; cache hits only",
         "fig4_saturation.png",
     )
 
 
 def plot_cost(cost) -> None:
     data = cost[cost["users"] == 400]
-    labels = ["不用快取", "1 台"]
-    labels += [f"{n} 台\n{mode}" for n in (2, 3) for mode in ("平均分", "依影片分")]
+    labels = ["No\ncache", "1\ncache"]
+    labels += [f"{n} caches\n{mode}" for n in (2, 3) for mode in ("even", "by video")]
     parts = [
-        ("跨區傳輸（S3 → us-west-2）", YELLOW),
-        ("快取機器", VIOLET),
-        ("S3 請求", BLUE),
+        ("Cross-region transfer (S3 → us-west-2)", YELLOW),
+        ("Cache instances", VIOLET),
+        ("S3 requests", BLUE),
     ]
     miss, direct = data["cross_region_miss"], data["cross_region_direct"]
     machine, gets = data["machine"], data["s3_get"]
     egress = data["internet_egress"].mean()
     panels = [
         (
-            f"觀眾在網際網路上\n（另有傳出費約 ${egress:.0f}／小時，各組相同）",
+            f"Viewers on the internet\n(plus about ${egress:.0f}/hour of data out in every setup)",
             [miss, machine, gets],
         ),
-        ("觀眾和快取在同一區\n（本實驗的環境）", [miss + direct, machine, gets]),
+        (
+            "Viewers in the same region as the caches\n(our test environment)",
+            [miss + direct, machine, gets],
+        ),
     ]
     fig, axes = plt.subplots(1, 2, figsize=(13, 6.6), sharey=True)
     for ax, (title, values) in zip(axes, panels, strict=True):
@@ -327,13 +336,13 @@ def plot_cost(cost) -> None:
         ax.set_title(title, fontsize=14)
         ax.set_xticks(range(len(data)), labels, fontsize=12)
     axes[0].set_ylim(0, 13)
-    axes[0].set_ylabel("每小時成本（美元）")
+    axes[0].set_ylabel("Cost per hour (USD)")
     handles, names = axes[0].get_legend_handles_labels()
     fig.legend(handles, names, loc="lower center", ncol=3, frameon=False)
     finish(
         fig,
-        "快取能不能省錢，要看觀眾在哪裡",
-        "400 人時每小時的成本，以平穩期換算；不含各組相同的項目",
+        "Whether caches save money depends on where viewers are",
+        "Hourly cost at 400 viewers, from the steady state; shared costs are excluded",
         "fig5_cost.png",
         top=0.73,
         bottom=0.19,
@@ -348,19 +357,19 @@ def main() -> None:
     cost.to_csv(OUT / "cost.csv", index=False)
 
     style()
-    note = "平穩期（每輪最後 5 分鐘）"
+    note = "steady state (last 5 minutes of each run)"
     plot_latency(
         summary,
         "mean_ms",
-        "直接讀 S3 最快，人多時快取反而變慢",
-        f"平均下載時間，{note}",
+        "Direct S3 is fastest; caches slow down as viewers increase",
+        f"Mean download time, {note}",
         "fig1_mean_latency.png",
     )
     plot_latency(
         summary,
         "p95_ms",
-        "最慢的 5% 差距更大，但都遠低於一段影片的 6 秒",
-        f"第 95 百分位下載時間，{note}",
+        "The slowest 5% differ more, but all stay well below the 6 s segment length",
+        f"95th percentile download time, {note}",
         "fig1b_p95_latency.png",
     )
     plot_hit_rate(summary)
