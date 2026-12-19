@@ -193,10 +193,11 @@ PART=1 TAG=exp2 nohup bash experiments/run_exp2.sh > ~/exp2_part1.log 2>&1 &
 
 ```bash
 uv run python experiments/export_exp1.py     # 實驗一轉成 C 約定的格式 → results/exp1/
+uv run python experiments/plot_exp1.py       # 實驗一的圖表 q1〜q3 → results/exp1/
 uv run python experiments/analyze_exp2.py    # 實驗二的彙整、成本、圖表 → results/exp2/
 ```
 
-實驗二的結論寫在 [results/exp2/README.md](results/exp2/README.md)。圖表用微軟正黑體，要在 Windows 上產生。
+實驗二的結論寫在 [results/exp2/README.md](results/exp2/README.md)。圖表文字是英文，用 Segoe UI 字型，建議在 Windows 上產生。
 
 ## 本機開發
 
