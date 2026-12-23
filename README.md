@@ -4,6 +4,10 @@
 
 [Demo 影片](https://youtu.be/ibly_7qwC6w) · [架構與部署](infra/README.md) · [設計決定](docs/decisions.md)
 
+| 首頁 | 上傳與轉檔進度 | 播放與切換畫質 |
+|---|---|---|
+| ![首頁列出所有影片](docs/images/home.png) | ![上傳頁顯示上傳與轉檔進度](docs/images/upload.png) | ![播放頁可以切換畫質](docs/images/watch.png) |
+
 ## 為什麼做這個
 
 學校、社團和小型媒體想自己掌控影音內容，通常會從一台伺服器開始，但很快會遇到幾個問題。CloudTube 的做法如下：
