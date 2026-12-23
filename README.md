@@ -85,10 +85,4 @@ uv run pytest                   # 測試
 - 憑證、`.env`、影片檔和實驗原始紀錄不進 git。
 - 依賴依模組分組，新增時指定 group，例如 `uv add --group worker <套件>`，並一起 commit `uv.lock`。
 
-## 已知限制
-
-- 只部署在單一 AWS Region。
-- 應用程式 log 留在各台 EC2，沒有集中存放。
-- Learner Lab 不能自建 IAM Role 和使用 CloudFront，所以改用 LabRole 和 nginx 快取，原因見 [設計決定](docs/decisions.md)。
-
 雲端平台實務與應用課程期末專題，第 9 組。
