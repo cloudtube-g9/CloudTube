@@ -84,5 +84,3 @@ uv run pytest                   # 測試
 - 改到 [docs/contracts.md](docs/contracts.md) 時，相關的組員都要看過。
 - 憑證、`.env`、影片檔和實驗原始紀錄不進 git。
 - 依賴依模組分組，新增時指定 group，例如 `uv add --group worker <套件>`，並一起 commit `uv.lock`。
-
-雲端平台實務與應用課程期末專題，第 9 組。
