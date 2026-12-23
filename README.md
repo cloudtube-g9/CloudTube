@@ -6,7 +6,7 @@
 
 ## 文件
 
-- [docs/proposal.pdf](docs/proposal.pdf)：提案，整體設計以它為準
+- [infra/README.md](infra/README.md)：實際架構與部署方式
 - [docs/contracts.md](docs/contracts.md)：組員之間的介面約定（S3、DynamoDB、SQS、HLS、環境變數、API）
 - [docs/decisions.md](docs/decisions.md)：與提案不同的設計決定
 
